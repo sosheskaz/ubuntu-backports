@@ -51,9 +51,16 @@ if ((MANIFEST_RUST_VENDOR)); then
 			log "$f: crate list embedded (cargo-auditable)"
 			executables=$((executables + 1))
 		done < <(dpkg -L "$name")
-		# dh-cargo installs the lockfile of a vendored build; dh_compress may gzip it.
-		for f in "/usr/share/doc/$name/Cargo.lock" "/usr/share/doc/$name/Cargo.lock.gz"; do
-			[[ -f $f ]] && lockfiles=$((lockfiles + 1)) && log "$f: installed"
+		# dh-cargo installs the lockfile of a vendored build; dh_compress may gzip
+		# it. Read the .deb, not the filesystem: Ubuntu's container images can
+		# tell dpkg to skip /usr/share/doc when installing.
+		contents=$(mktemp -d)
+		dpkg-deb --extract "$deb" "$contents"
+		for f in "usr/share/doc/$name/Cargo.lock" "usr/share/doc/$name/Cargo.lock.gz"; do
+			if [[ -f $contents/$f ]]; then
+				lockfiles=$((lockfiles + 1))
+				log "$(basename "$deb") ships /$f$([[ -e /$f ]] || echo ' (dpkg skipped it when installing here)')"
+			fi
 		done
 		# dh-cargo-built-using records the rustc it found on PATH.
 		if [[ -n $MANIFEST_RUST_TOOLCHAIN && $(dpkg-deb --field "$deb" Static-Built-Using) == *"rustc-$MANIFEST_RUST_TOOLCHAIN (="* ]]; then
@@ -61,7 +68,10 @@ if ((MANIFEST_RUST_VENDOR)); then
 		fi
 	done
 	((executables)) || die "no package installed an ELF executable to check"
-	((lockfiles)) || die "no package installed /usr/share/doc/<package>/Cargo.lock"
+	if ((!lockfiles)); then
+		[[ ! -e /etc/dpkg/dpkg.cfg.d/excludes ]] || log "(this container's dpkg path excludes: $(grep -h '^path-' /etc/dpkg/dpkg.cfg.d/excludes | paste -sd' ' -))"
+		die "no package ships /usr/share/doc/<package>/Cargo.lock"
+	fi
 	[[ -z $MANIFEST_RUST_TOOLCHAIN ]] || ((toolchain_recorded)) ||
 		die "no package records rustc-$MANIFEST_RUST_TOOLCHAIN in Static-Built-Using; the build used another rustc"
 fi
