@@ -20,6 +20,7 @@ Usage: rust_vendor.py COMMAND ARGS...  (run with python3 -I)
 TOOLCHAIN is an Ubuntu versioned toolchain such as 1.97, or empty for the
 series' default rustc.
 """
+
 import re
 import sys
 import tomllib
@@ -49,10 +50,16 @@ def lock_subset(upstream_path, vendored_path):
     upstream = lock_packages(upstream_path)
     vendored = lock_packages(vendored_path)
     added = sorted(f"{n}@{v}" for (n, v, _) in vendored.keys() - upstream.keys())
-    changed = sorted(f"{n}@{v}" for (n, v, s) in vendored.keys() & upstream.keys() if vendored[(n, v, s)] != upstream[(n, v, s)])
+    changed = sorted(
+        f"{n}@{v}"
+        for (n, v, s) in vendored.keys() & upstream.keys()
+        if vendored[(n, v, s)] != upstream[(n, v, s)]
+    )
     dropped = sorted(f"{n}@{v}" for (n, v, _) in upstream.keys() - vendored.keys())
     if dropped:
-        print(f"not needed after Debian's patches: {', '.join(dropped)}", file=sys.stderr)
+        print(
+            f"not needed after Debian's patches: {', '.join(dropped)}", file=sys.stderr
+        )
     if added or changed:
         die(
             "vendoring resolved crates that upstream's Cargo.lock does not pin "
@@ -81,12 +88,20 @@ def vendored_crates(vendor_dir):
     """Yield (name, version, manifest) for each vendored crate with code."""
     for crate_dir in sorted(Path(vendor_dir).iterdir()):
         manifest_path = crate_dir / "Cargo.toml"
-        if not crate_dir.is_dir() or not manifest_path.is_file() or not has_code(crate_dir):
+        if (
+            not crate_dir.is_dir()
+            or not manifest_path.is_file()
+            or not has_code(crate_dir)
+        ):
             continue
         with open(manifest_path, "rb") as f:
             manifest = tomllib.load(f)
         package = manifest.get("package", {})
-        yield package.get("name", crate_dir.name), str(package.get("version", "?")), manifest
+        yield (
+            package.get("name", crate_dir.name),
+            str(package.get("version", "?")),
+            manifest,
+        )
 
 
 # Permissive licences (SPDX identifiers) a vendored crate may be used under:
@@ -175,7 +190,11 @@ def licenses(vendor_dir):
         package = manifest.get("package", {})
         expression = package.get("license")
         if not isinstance(expression, str) or not expression.strip():
-            hint = f" (license-file: {package['license-file']})" if "license-file" in package else ""
+            hint = (
+                f" (license-file: {package['license-file']})"
+                if "license-file" in package
+                else ""
+            )
             problems.append(f"{name}@{version}: no SPDX license expression{hint}")
             continue
         try:
@@ -186,9 +205,13 @@ def licenses(vendor_dir):
     if problems:
         die(
             "these vendored crates are not available under the allowlisted licences "
-            "(LICENSE_ALLOWLIST in scripts/lib/rust_vendor.py):\n  " + "\n  ".join(problems)
+            "(LICENSE_ALLOWLIST in scripts/lib/rust_vendor.py):\n  "
+            + "\n  ".join(problems)
         )
-    print(f"all {count} vendored crates with code are under allowlisted licences", file=sys.stderr)
+    print(
+        f"all {count} vendored crates with code are under allowlisted licences",
+        file=sys.stderr,
+    )
 
 
 def version_key(v):
@@ -198,7 +221,10 @@ def version_key(v):
 def msrv(vendor_dir, root_manifest_path):
     with open(root_manifest_path, "rb") as f:
         root = tomllib.load(f).get("package", {})
-    best = (str(root.get("rust-version", "0")), f"{root.get('name', '?')}@{root.get('version', '?')}")
+    best = (
+        str(root.get("rust-version", "0")),
+        f"{root.get('name', '?')}@{root.get('version', '?')}",
+    )
     for name, version, manifest in vendored_crates(vendor_dir):
         rv = manifest.get("package", {}).get("rust-version")
         if isinstance(rv, str) and version_key(rv) > version_key(best[0]):
@@ -215,7 +241,10 @@ def split_relations(value):
 
 def relation_names(relation):
     """Package names in one relation, which may be an alternative (a | b)."""
-    return [re.split(r"[\s(:\[<]", alt.strip(), maxsplit=1)[0] for alt in relation.split("|")]
+    return [
+        re.split(r"[\s(:\[<]", alt.strip(), maxsplit=1)[0]
+        for alt in relation.split("|")
+    ]
 
 
 def format_relations(relations):
@@ -244,9 +273,13 @@ def rewrite_control(control_path, toolchain, vendored_sources):
             die(f"{control_path}: cannot parse source paragraph line: {line}")
     names = [f[0].lower() for f in fields if f[1] is not None]
     if "xs-vendored-sources-rust" in names:
-        die(f"{control_path}: already has XS-Vendored-Sources-Rust; not a Debian archive-crate package")
+        die(
+            f"{control_path}: already has XS-Vendored-Sources-Rust; not a Debian archive-crate package"
+        )
 
-    arch_field = "build-depends-arch" if "build-depends-arch" in names else "build-depends"
+    arch_field = (
+        "build-depends-arch" if "build-depends-arch" in names else "build-depends"
+    )
     removed = []
     for field in fields:
         if field[1] is None:
@@ -260,14 +293,18 @@ def rewrite_control(control_path, toolchain, vendored_sources):
                 removed.append(rel)
             else:
                 kept.append(rel)
-        if lname == "build-depends" and "cargo-auditable" not in [n for r in kept for n in relation_names(r)]:
+        if lname == "build-depends" and "cargo-auditable" not in [
+            n for r in kept for n in relation_names(r)
+        ]:
             # Ubuntu's cargo wrapper embeds the crate list in each binary.
             kept.append("cargo-auditable")
         if lname == arch_field and toolchain:
             kept += [f"rustc-{toolchain}:native", f"cargo-{toolchain}:native"]
         field[1] = format_relations(kept)
     if not removed:
-        die(f"{control_path}: no librust-*-dev build dependencies found; is this a debcargo package?")
+        die(
+            f"{control_path}: no librust-*-dev build dependencies found; is this a debcargo package?"
+        )
     fields.append(["XS-Vendored-Sources-Rust", " " + vendored_sources])
 
     out = "\n".join(f[0] if f[1] is None else f"{f[0]}:{f[1]}" for f in fields)
@@ -281,11 +318,15 @@ RULES_MARKER = "# ubuntu-backports: vendored Rust build"
 def rewrite_rules(rules_path, toolchain):
     text = Path(rules_path).read_text(encoding="utf-8")
     if not re.search(r"--buildsystem[= ]cargo\b", text):
-        die(f"{rules_path}: does not use dh's cargo buildsystem; vendored mode supports only that")
+        die(
+            f"{rules_path}: does not use dh's cargo buildsystem; vendored mode supports only that"
+        )
     if "CARGO_VENDOR_DIR" in text or RULES_MARKER in text:
         die(f"{rules_path}: already configures vendoring")
     if "DH_ALWAYS_EXCLUDE" in text:
-        die(f"{rules_path}: already sets DH_ALWAYS_EXCLUDE; merge rust-vendor/ into it by hand")
+        die(
+            f"{rules_path}: already sets DH_ALWAYS_EXCLUDE; merge rust-vendor/ into it by hand"
+        )
     lines = [
         RULES_MARKER,
         f"# Crates come from {VENDOR_DIR}/ (the orig-{VENDOR_DIR} tarball, vendored",
@@ -309,7 +350,9 @@ def rewrite_rules(rules_path, toolchain):
     head, nl, body = text.partition("\n")
     if not head.startswith("#!"):
         die(f"{rules_path}: expected a #! line")
-    Path(rules_path).write_text(head + nl + "\n".join(lines) + "\n" + body, encoding="utf-8")
+    Path(rules_path).write_text(
+        head + nl + "\n".join(lines) + "\n" + body, encoding="utf-8"
+    )
 
 
 # --- CLI -------------------------------------------------------------------------
@@ -325,8 +368,16 @@ COMMANDS = {
 
 
 def main(argv):
-    if len(argv) < 2 or argv[1] not in COMMANDS or len(argv) - 2 != COMMANDS[argv[1]][1]:
-        die("usage: rust_vendor.py " + "|".join(COMMANDS) + " ARGS... (see the module docstring)")
+    if (
+        len(argv) < 2
+        or argv[1] not in COMMANDS
+        or len(argv) - 2 != COMMANDS[argv[1]][1]
+    ):
+        die(
+            "usage: rust_vendor.py "
+            + "|".join(COMMANDS)
+            + " ARGS... (see the module docstring)"
+        )
     COMMANDS[argv[1]][0](*argv[2:])
 
 

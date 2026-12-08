@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #MISE description="Test the build-matrix planner, manifest parser, PPA lookup and Rust vendoring helpers"
 set -euo pipefail
+# uv: the Rust vendoring tests run scripts/lib/rust_vendor.py through it.
 for t in tests/*_test.sh; do
-	"$t"
+	mise exec aqua:astral-sh/uv -- "$t"
 done

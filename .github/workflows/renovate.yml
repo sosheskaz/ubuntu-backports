@@ -39,7 +39,8 @@ jobs:
 
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
-          install_args: node npm:renovate
+          # uv: Renovate runs it to update uv.lock when it bumps a Python dev tool.
+          install_args: node npm:renovate aqua:astral-sh/uv
           cache: true
 
       - name: Validate renovate config
@@ -104,4 +105,4 @@ jobs:
           RENOVATE_BASE_BRANCHES: ${{ github.event_name == 'pull_request' && format('["{0}"]', github.head_ref) || '' }}
           RENOVATE_USE_BASE_BRANCH_CONFIG: ${{ github.event_name == 'pull_request' && 'merge' || '' }}
           LOG_LEVEL: info
-        run: mise exec node npm:renovate -- renovate
+        run: mise exec node npm:renovate aqua:astral-sh/uv -- renovate

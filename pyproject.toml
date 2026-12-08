@@ -1,0 +1,18 @@
+# The Python in this repository is scripts/lib/rust_vendor.py (stdlib only).
+# In the build container it runs on Ubuntu's own python3; everywhere else
+# (tests, linting) uv runs it on the same Python version, which follows the
+# build series: resolute's python3 is 3.14. Change it with the series, not
+# with Python releases (Renovate leaves it alone).
+[project]
+name = "ubuntu-backports"
+version = "0.0.0"
+requires-python = "==3.14.*"
+dependencies = []
+
+[tool.uv]
+package = false
+
+[dependency-groups]
+dev = [
+    "ruff>=0.17.6",
+]

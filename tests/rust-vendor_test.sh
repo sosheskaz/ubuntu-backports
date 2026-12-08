@@ -6,6 +6,10 @@
 # The vendoring itself needs cargo and network; build.yml runs it.
 set -euo pipefail
 repo_root=$(cd "$(dirname "$0")/.." && pwd)
+command -v uv >/dev/null || {
+	echo "uv is not on PATH; run: mise run test:scripts" >&2
+	exit 1
+}
 
 # --- Examples: what happens to a package with RUST_VENDOR=1 -----------------
 
@@ -228,7 +232,9 @@ new_scratch() {
 	cd "$scratch"
 }
 
-helper() { python3 -I "$repo_root/scripts/lib/rust_vendor.py" "$@"; }
+# As rust-vendor.sh runs it (python3 -I), on the Python version pyproject.toml
+# pins to the build series' python3, wherever the tests run.
+helper() { uv run --project "$repo_root" --locked --quiet python -I "$repo_root/scripts/lib/rust_vendor.py" "$@"; }
 
 write_debcargo_control() {
 	cat >"$1" <<'EOF'

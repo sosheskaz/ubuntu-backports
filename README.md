@@ -219,12 +219,19 @@ mise run check          # everything below
 mise run lint:shell     # shellcheck
 mise run lint:actions   # actionlint + zizmor
 mise run lint:renovate  # renovate-config-validator
+mise run lint:python    # ruff, through uv
 mise run test:scripts   # build-matrix planner, manifest parser, PPA lookup, Rust vendoring and advisory scan
 mise run test:renovate  # Renovate tracks every manifest (uses the network)
 ```
 
 `test:renovate` reads the git file list, so commit a new manifest before
 running it locally.
+
+Python (`scripts/lib/rust_vendor.py`) runs on Ubuntu's own `python3` in the
+build container. Outside it, uv runs it on the same Python version, pinned in
+[`pyproject.toml`](pyproject.toml) to the build series' `python3` (resolute:
+3.14), and installs the dev tools locked in `uv.lock`. Change that pin
+together with `SERIES`; Renovate doesn't propose it.
 
 To build a package locally the way CI does (requires Docker):
 

@@ -74,5 +74,26 @@
       semanticCommitType: 'ci',
       automerge: false,
     },
+    {
+      description: 'Python dev tools in pyproject.toml, locked by uv.lock.',
+      matchManagers: [
+        'pep621',
+      ],
+      semanticCommitScope: 'uv',
+      semanticCommitType: 'ci',
+      automerge: false,
+    },
+    {
+      // Must match the build container's python3, so it changes with the
+      // Ubuntu series (SERIES), not with Python releases.
+      description: 'Python version follows the Ubuntu build series.',
+      matchManagers: [
+        'pep621',
+      ],
+      matchDepTypes: [
+        'requires-python',
+      ],
+      enabled: false,
+    },
   ],
 }
