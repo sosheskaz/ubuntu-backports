@@ -99,15 +99,63 @@ readonly PPA_SUFFIX='~ppa1'
 # backport_version DEBIAN_VERSION SERIES_VERSION -> e.g. 3.5.3-1~bpo26.04.1~ppa1
 # Mirrors get_backport_version() in ubuntu-dev-tools 0.210 backportpackage;
 # build-source.sh fails if backportpackage ever produces something else.
-backport_version() { printf '%s~bpo%s.1%s\n' "$1" "$2" "$PPA_SUFFIX"; }
+backport_version() {
+	[[ $2 =~ ^[0-9]+\.[0-9]+$ ]] || die "invalid Ubuntu series version '$2'"
+	printf '%s~bpo%s.1%s\n' "$1" "$2" "$PPA_SUFFIX"
+}
+
+# Launchpad API calls return 0 on success, LP_TRANSIENT for failures worth
+# retrying (network errors and timeouts, HTTP 429/5xx, unparseable or
+# wrongly shaped responses) and exit via die for anything else. Callers must
+# not treat a failed lookup as an answer: ppa-published.sh retries
+# LP_TRANSIENT until its deadline and otherwise fails.
+readonly LP_API=https://api.launchpad.net/devel
+readonly LP_TRANSIENT=75
+
+# lp_get URL [curl args...] -> response body on stdout. Each request is
+# bounded so a hung connection cannot outlast a caller's deadline.
+# Returns 0, LP_TRANSIENT, or 44 for HTTP 404; other HTTP errors die.
+lp_get() {
+	local body status
+	body=$(mktemp)
+	if ! status=$(curl --silent --show-error --connect-timeout 10 --max-time 30 \
+		--output "$body" --write-out '%{http_code}' --get "$@"); then
+		log "Launchpad API request failed (network error or timeout)"
+		rm -f -- "$body"
+		return "$LP_TRANSIENT"
+	fi
+	case $status in
+	200) cat -- "$body" && rm -f -- "$body" ;;
+	404) rm -f -- "$body" && return 44 ;;
+	429 | 5??)
+		log "Launchpad API returned HTTP $status"
+		rm -f -- "$body"
+		return "$LP_TRANSIENT"
+		;;
+	*)
+		rm -f -- "$body"
+		die "Launchpad API returned HTTP $status"
+		;;
+	esac
+}
 
 # series_version SERIES -> e.g. 26.04. Asks Launchpad, as backportpackage
 # does, so any series works without a matching distro-info-data on the host.
+# Assign the result before using it (v=$(series_version ...)); passing
+# $(series_version ...) straight into another command would hide a failure.
 series_version() {
-	local v
+	local json v rc=0
 	[[ $1 =~ $SERIES_RE ]] || die "invalid series '$1'"
-	v=$(curl --fail --silent --show-error "https://api.launchpad.net/devel/ubuntu/$1" | jq -r '.version // empty') ||
-		die "could not look up Ubuntu series '$1' on Launchpad"
+	json=$(lp_get "$LP_API/ubuntu/$1") || rc=$?
+	case $rc in
+	0) ;;
+	44) die "unknown Ubuntu series '$1'" ;;
+	*) return "$rc" ;;
+	esac
+	if ! v=$(jq -er '.version | strings' <<<"$json" 2>/dev/null); then
+		log "unexpected Launchpad response for series '$1'"
+		return "$LP_TRANSIENT"
+	fi
 	[[ $v =~ ^[0-9]+\.[0-9]+$ ]] || die "Launchpad returned unexpected version '$v' for series '$1'"
 	printf '%s\n' "$v"
 }
@@ -127,23 +175,30 @@ gh_output() {
 # ppa_has_source LP_USER PPA_NAME SOURCE VERSION SERIES -> prints true|false.
 # Any publication status counts: Launchpad never accepts a version twice,
 # even after deletion, and an accepted upload appears as Pending before it
-# is published.
+# is published. Only entries naming exactly this source, version and series
+# count, and anything but an "entries" array is a failed lookup, not an answer.
 ppa_has_source() {
-	local lp_user=$1 ppa=$2 source=$3 version=$4 series=$5 body http_status
-	body=$(mktemp)
-	http_status=$(curl --silent --show-error --output "$body" --write-out '%{http_code}' --get \
-		"https://api.launchpad.net/devel/~$lp_user/+archive/ubuntu/$ppa" \
+	local lp_user=$1 ppa=$2 source=$3 version=$4 series=$5 json found rc=0
+	json=$(lp_get "$LP_API/~$lp_user/+archive/ubuntu/$ppa" \
 		--data-urlencode ws.op=getPublishedSources \
 		--data-urlencode "source_name=$source" \
 		--data-urlencode exact_match=true \
 		--data-urlencode "version=$version" \
-		--data-urlencode "distro_series=https://api.launchpad.net/devel/ubuntu/$series") ||
-		die "could not reach the Launchpad API"
-	case $http_status in
-	200) ;;
-	404) die "PPA ppa:$lp_user/$ppa does not exist yet (README: Launchpad setup)" ;;
-	*) die "Launchpad API returned HTTP $http_status" ;;
+		--data-urlencode "distro_series=$LP_API/ubuntu/$series") || rc=$?
+	case $rc in
+	0) ;;
+	44) die "PPA ppa:$lp_user/$ppa does not exist yet (README: Launchpad setup)" ;;
+	*) return "$rc" ;;
 	esac
-	if (($(jq '.entries | length' "$body") > 0)); then echo true; else echo false; fi
-	rm -f -- "$body"
+	# Not -e: false is a valid answer. A parse error or the error() below
+	# exits non-zero.
+	if ! found=$(jq --arg s "$source" --arg v "$version" --arg d "$LP_API/ubuntu/$series" '
+		if (.entries | type) != "array" then error("entries is not an array") else
+			any(.entries[]; type == "object" and .source_package_name == $s
+				and .source_package_version == $v and .distro_series_link == $d)
+		end' <<<"$json" 2>/dev/null) || [[ $found != true && $found != false ]]; then
+		log "unexpected Launchpad response for $source $version"
+		return "$LP_TRANSIENT"
+	fi
+	printf '%s\n' "$found"
 }

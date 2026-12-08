@@ -35,7 +35,9 @@ export DEBEMAIL=${DEBEMAIL:-ci@ubuntu-backports.invalid}
 src=$MANIFEST_SOURCE_PACKAGE
 ver=$MANIFEST_DEBIAN_VERSION
 suite=$MANIFEST_SUITE
-expected=$(backport_version "$ver" "$(series_version "$series")")
+# Separate assignments: a failure nested in $(...) arguments would be ignored.
+series_ver=$(series_version "$series")
+expected=$(backport_version "$ver" "$series_ver")
 log "backporting $src $ver from Debian $suite to $series as $expected"
 
 # Fetch the source through apt with only a Debian deb-src entry: apt checks the

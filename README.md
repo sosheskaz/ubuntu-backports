@@ -158,7 +158,7 @@ mise run check          # everything below
 mise run lint:shell     # shellcheck
 mise run lint:actions   # actionlint + zizmor
 mise run lint:renovate  # renovate-config-validator
-mise run test:scripts   # build-matrix planner and manifest parser
+mise run test:scripts   # build-matrix planner, manifest parser, PPA lookup
 mise run test:renovate  # Renovate tracks every manifest (uses the network)
 ```
 

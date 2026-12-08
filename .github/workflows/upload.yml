@@ -188,6 +188,7 @@ jobs:
 
       # dput succeeds once the files are transferred; Launchpad accepts or
       # rejects the upload asynchronously. Fail here unless it was accepted.
+      # Launchpad API errors are retried within the same 30 minutes.
       - name: Wait for Launchpad to accept the upload
         if: steps.published.outputs.published == 'false'
         run: scripts/ppa-published.sh "$PACKAGE" "$SERIES" --wait 1800
