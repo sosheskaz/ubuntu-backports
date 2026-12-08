@@ -114,7 +114,11 @@ jobs:
         env:
           DEBFULLNAME: ${{ vars.DEBFULLNAME }}
           DEBEMAIL: ${{ vars.DEBEMAIL }}
-        run: scripts/build-source.sh "$PACKAGE" "$SERIES" out/source
+          # Public names, not secrets: a vendored Rust package reuses the PPA's
+          # vendor tarball for its upstream version, as the upload will.
+          LP_USER: ${{ vars.LP_USER }}
+          PPA_NAME: ${{ vars.PPA_NAME }}
+        run: scripts/build-source.sh "$PACKAGE" "$SERIES" out/source out/rust
 
       - name: Build binary packages
         run: scripts/build-binary.sh out/source out/debs

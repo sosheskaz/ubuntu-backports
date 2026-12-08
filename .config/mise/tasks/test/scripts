@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Test the build-matrix planner, manifest parser and PPA lookup"
+#MISE description="Test the build-matrix planner, manifest parser, PPA lookup and Rust vendoring helpers"
 set -euo pipefail
 for t in tests/*_test.sh; do
 	"$t"
