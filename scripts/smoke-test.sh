@@ -1,20 +1,23 @@
 #!/usr/bin/env bash
 # Install built binaries and check them.
 #
-# Usage: smoke-test.sh PACKAGE DEBS_DIR
+# Usage: smoke-test.sh PACKAGE DEBS_DIR [REPORTDIR]
 #
 # Default check: every .deb installs and dpkg reports it installed at the
 # backport version. Vendored Rust packages (RUST_VENDOR=1) must also embed
 # their crate list in every executable and ship the Cargo.lock they were built
-# from, and RUST_TOOLCHAIN must be the rustc that built them. If
-# packages/PACKAGE.smoke.sh exists, it runs afterwards with PACKAGE,
-# DEBIAN_VERSION, UPSTREAM_VERSION and BACKPORT_VERSION set.
+# from, and RUST_TOOLCHAIN must be the rustc that built them; each shipped
+# Cargo.lock is copied to REPORTDIR/PACKAGE/<binary package>/Cargo.lock for
+# scan-advisories.sh. If packages/PACKAGE.smoke.sh exists, it runs afterwards
+# with PACKAGE, DEBIAN_VERSION, UPSTREAM_VERSION and BACKPORT_VERSION set.
 set -euo pipefail
 # shellcheck source=scripts/lib/common.sh
 . "$(dirname "$0")/lib/common.sh"
 
-package=${1:?usage: smoke-test.sh PACKAGE DEBS_DIR}
-debsdir=$(abs_dir "${2:?usage: smoke-test.sh PACKAGE DEBS_DIR}")
+usage='usage: smoke-test.sh PACKAGE DEBS_DIR [REPORTDIR]'
+package=${1:?$usage}
+debsdir=$(abs_dir "${2:?$usage}")
+reportdir=${3:+$(abs_dir "$3" --create)}
 cd "$(dirname "$0")/.."
 manifest_load "packages/$package.env"
 
@@ -60,6 +63,11 @@ if ((MANIFEST_RUST_VENDOR)); then
 			if [[ -f $contents/$f ]]; then
 				lockfiles=$((lockfiles + 1))
 				log "$(basename "$deb") ships /$f$([[ -e /$f ]] || echo ' (dpkg skipped it when installing here)')"
+				# What ships, not the vendoring step's copy, is what gets scanned.
+				if [[ -n $reportdir ]]; then
+					mkdir -p "$reportdir/$package/$name"
+					zcat -f -- "$contents/$f" >"$reportdir/$package/$name/Cargo.lock"
+				fi
 			fi
 		done
 		# dh-cargo-built-using records the rustc it found on PATH.

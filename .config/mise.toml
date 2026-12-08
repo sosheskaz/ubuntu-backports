@@ -9,6 +9,9 @@ run_auto_install = false
 "aqua:rhysd/actionlint" = "1.7.12"
 "aqua:zizmorcore/zizmor" = "1.33.1"
 
+# Advisory scan of vendored Rust crates (build.yml)
+"aqua:google/osv-scanner" = "2.7.1"
+
 # Renovate config validation
 node = "26.14.0"
 # libzip 3.2.2 lacks the provenance attestation present on 3.2.0 (same

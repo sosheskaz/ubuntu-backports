@@ -2,16 +2,14 @@
 # Turn a Debian Rust source package into one that builds from vendored crates
 # (manifests with RUST_VENDOR=1; see README "Rust packages").
 #
-# Usage: rust-vendor.sh PACKAGE DSC OUTDIR REPORTDIR
+# Usage: rust-vendor.sh PACKAGE DSC OUTDIR
 #
 # Runs as root in the ubuntu:<series> build container, after build-source.sh
 # has fetched and verified DSC. Writes a source package with DSC's file name
 # and version to OUTDIR: Debian's orig tarball, an orig-rust-vendor component
 # with the crates pinned by upstream's Cargo.lock (only those for Linux have
 # code), and Debian's packaging changed to build from them (with RUST_TOOLCHAIN's
-# rustc, if set). Writes the Cargo.lock vendoring resolved (upstream's, minus
-# crates Debian's patches made unused) to REPORTDIR; the build resolves the
-# same graph, so it should match the Cargo.lock the package ships.
+# rustc, if set).
 #
 # Environment: LP_USER and PPA_NAME, if set, let it reuse a vendor tarball the
 # PPA already has for this upstream version (see reuse_published_orig).
@@ -19,11 +17,10 @@ set -euo pipefail
 # shellcheck source=scripts/lib/common.sh
 . "$(dirname "$0")/lib/common.sh"
 
-usage='usage: rust-vendor.sh PACKAGE DSC OUTDIR REPORTDIR'
+usage='usage: rust-vendor.sh PACKAGE DSC OUTDIR'
 package=${1:?$usage}
 dsc=$(abs_dir "$(dirname "${2:?$usage}")")/$(basename "$2")
 outdir=$(abs_dir "${3:?$usage}" --create)
-reportdir=$(abs_dir "${4:?$usage}" --create)
 cd "$(dirname "$0")/.."
 helper="$PWD/scripts/lib/rust_vendor.py"
 
@@ -68,7 +65,6 @@ cp -a "$tree" "$work/vendoring"
 		--all-features "$work/rust-vendor"
 )
 python3 -I "$helper" lock-subset "$tree/Cargo.lock" "$work/vendoring/Cargo.lock"
-cp -- "$work/vendoring/Cargo.lock" "$reportdir/Cargo.lock"
 # Every crate whose code ships must be under a permissive licence.
 python3 -I "$helper" licenses "$work/rust-vendor"
 

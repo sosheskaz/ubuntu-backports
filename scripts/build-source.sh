@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
 # Build an unsigned Ubuntu source package backported from Debian.
 #
-# Usage: build-source.sh PACKAGE SERIES OUTDIR [REPORTDIR]
+# Usage: build-source.sh PACKAGE SERIES OUTDIR
 #
 # Runs as root inside a disposable ubuntu:SERIES container prepared with
 # `setup-builder.sh build`. Writes the backport's .dsc, tarballs, .buildinfo
 # and _source.changes to OUTDIR. For a vendored Rust package (RUST_VENDOR=1)
-# it first vendors the crates (scripts/rust-vendor.sh) and writes the
-# resolved Cargo.lock to REPORTDIR, for the advisory scan.
+# it first vendors the crates (scripts/rust-vendor.sh).
 #
 # Environment: DEBFULLNAME/DEBEMAIL name the changelog entry's author
 # (defaults to a CI placeholder unless REQUIRE_IDENTITY=1). LP_USER and
@@ -16,11 +15,10 @@ set -euo pipefail
 # shellcheck source=scripts/lib/common.sh
 . "$(dirname "$0")/lib/common.sh"
 
-usage='usage: build-source.sh PACKAGE SERIES OUTDIR [REPORTDIR]'
+usage='usage: build-source.sh PACKAGE SERIES OUTDIR'
 package=${1:?$usage}
 series=${2:?$usage}
 outdir=$(abs_dir "${3:?$usage}" --create)
-reportdir=${4:+$(abs_dir "$4" --create)}
 cd "$(dirname "$0")/.."
 repo_root=$PWD
 
@@ -80,7 +78,7 @@ bpwork=$work
 message=No-change
 if ((MANIFEST_RUST_VENDOR)); then
 	bpwork=$work/vendored
-	"$repo_root/scripts/rust-vendor.sh" "$package" "$dsc" "$bpwork" "${reportdir:-$(mktemp -d)}"
+	"$repo_root/scripts/rust-vendor.sh" "$package" "$dsc" "$bpwork"
 	dsc=$bpwork/$(basename "$dsc")
 	message=Vendored-crate
 fi

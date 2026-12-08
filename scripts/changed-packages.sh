@@ -4,7 +4,7 @@
 #
 # Usage:
 #   changed-packages.sh --base REF [--head REF] [--rebuild-all-on PATHSPEC]...
-#       Packages whose packages/<name>.env or packages/<name>.smoke.sh changed
+#       Packages whose packages/<name>.env, .smoke.sh or .osv-scanner.toml changed
 #       between the merge base of REF and HEAD (default HEAD). Deleted
 #       manifests are skipped. If any --rebuild-all-on pathspec changed (the
 #       build pipeline itself), every package is included. A REF of all zeros
@@ -76,7 +76,7 @@ diff)
 		# add survives --diff-filter=d.
 		mapfile -t names < <(
 			git diff --name-only --no-renames --diff-filter=d "$base...$head" -- packages/ |
-				sed -nE 's#^packages/([^/]+)\.(env|smoke\.sh)$#\1#p' |
+				sed -nE 's#^packages/([^/]+)\.(env|smoke\.sh|osv-scanner\.toml)$#\1#p' |
 				sort -u
 		)
 	fi
