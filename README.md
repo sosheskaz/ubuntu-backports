@@ -168,3 +168,5 @@ docker run --rm -v "$PWD:/src" -w /src ubuntu:resolute sh -c \
   'scripts/setup-builder.sh build && scripts/build-source.sh htop resolute out/source &&
    scripts/build-binary.sh out/source out/debs && scripts/smoke-test.sh htop out/debs'
 ```
+
+<!-- demo: docs-only change -->
