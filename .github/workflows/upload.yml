@@ -103,6 +103,9 @@ jobs:
           path: out/source/
           if-no-files-found: error
           retention-days: 7
+          # "Re-run all jobs" keeps the run ID, so the first attempt's artifact
+          # is still there; replace it with this attempt's build.
+          overwrite: true
 
   upload:
     needs: [plan, source]
@@ -114,10 +117,12 @@ jobs:
     # No container: the signing key is handled only by GitHub's runner image.
     runs-on: ubuntu-26.04
     environment: launchpad
+    timeout-minutes: 45
     permissions:
       contents: read
     # Queue rather than cancel: an upload interrupted mid-flight could leave
-    # a half-processed upload that blocks the version.
+    # a half-processed upload that blocks the version. The slot is held until
+    # Launchpad has accepted the upload, so a queued retry sees it as done.
     concurrency:
       group: upload-${{ matrix.target.package }}-${{ matrix.target.series }}
       cancel-in-progress: false
@@ -176,12 +181,19 @@ jobs:
         if: steps.published.outputs.published == 'false'
         run: dput "ppa:$LP_USER/$PPA_NAME" out/source/*_source.changes
 
+      # Before the wait below: the key is not needed once the files are sent.
+      - name: Remove signing key
+        if: always()
+        run: scripts/cleanup-signing-key.sh
+
+      # dput succeeds once the files are transferred; Launchpad accepts or
+      # rejects the upload asynchronously. Fail here unless it was accepted.
+      - name: Wait for Launchpad to accept the upload
+        if: steps.published.outputs.published == 'false'
+        run: scripts/ppa-published.sh "$PACKAGE" "$SERIES" --wait 1800
+
       - name: Skip
         if: steps.published.outputs.published == 'true'
         env:
           VERSION: ${{ steps.published.outputs.version }}
         run: echo "::notice::$PACKAGE $VERSION is already in ppa:$LP_USER/$PPA_NAME; nothing to upload."
-
-      - name: Remove signing key
-        if: always()
-        run: scripts/cleanup-signing-key.sh

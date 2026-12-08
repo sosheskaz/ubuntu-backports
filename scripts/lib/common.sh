@@ -123,3 +123,27 @@ manifest_targets() {
 gh_output() {
 	if [[ -n ${GITHUB_OUTPUT:-} ]]; then printf '%s=%s\n' "$1" "$2" >>"$GITHUB_OUTPUT"; fi
 }
+
+# ppa_has_source LP_USER PPA_NAME SOURCE VERSION SERIES -> prints true|false.
+# Any publication status counts: Launchpad never accepts a version twice,
+# even after deletion, and an accepted upload appears as Pending before it
+# is published.
+ppa_has_source() {
+	local lp_user=$1 ppa=$2 source=$3 version=$4 series=$5 body http_status
+	body=$(mktemp)
+	http_status=$(curl --silent --show-error --output "$body" --write-out '%{http_code}' --get \
+		"https://api.launchpad.net/devel/~$lp_user/+archive/ubuntu/$ppa" \
+		--data-urlencode ws.op=getPublishedSources \
+		--data-urlencode "source_name=$source" \
+		--data-urlencode exact_match=true \
+		--data-urlencode "version=$version" \
+		--data-urlencode "distro_series=https://api.launchpad.net/devel/ubuntu/$series") ||
+		die "could not reach the Launchpad API"
+	case $http_status in
+	200) ;;
+	404) die "PPA ppa:$lp_user/$ppa does not exist yet (README: Launchpad setup)" ;;
+	*) die "Launchpad API returned HTTP $http_status" ;;
+	esac
+	if (($(jq '.entries | length' "$body") > 0)); then echo true; else echo false; fi
+	rm -f -- "$body"
+}
