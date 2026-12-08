@@ -121,6 +121,35 @@ test_non_array_entries_is_not_an_answer() {
 	assert_no_answer
 }
 
+# The pre-upload check must not read a partial record as "not published":
+# that would let the workflow dput a version Launchpad already has.
+test_incomplete_entries_are_not_an_answer() {
+	local field
+	for field in source_package_name source_package_version distro_series_link; do
+		new_ppa
+		respond ppa "http 200 $(jq -c --arg f "$field" 'del(.entries[0][$f])' <<<"$PENDING")"
+		check htop resolute
+		assert_no_answer
+	done
+
+	new_ppa
+	respond ppa "http 200 $(jq -c '.entries[0].distro_series_link = null' <<<"$PENDING")"
+	check htop resolute
+	assert_no_answer
+
+	new_ppa
+	respond ppa "http 200 $(jq -c '.entries += ["not an entry"]' <<<"$PENDING")"
+	check htop resolute
+	assert_no_answer
+}
+
+test_absence_on_a_partial_page_is_not_an_answer() {
+	new_ppa
+	respond ppa 'http 200 {"entries": [], "next_collection_link": "https://api.launchpad.net/devel/~sosheskaz/+archive/ubuntu/backports?ws.start=75"}'
+	check htop resolute
+	assert_no_answer
+}
+
 test_only_this_source_version_and_series_count() {
 	new_ppa
 	respond ppa "http 200 ${PENDING//resolute/noble}"

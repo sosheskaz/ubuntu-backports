@@ -176,7 +176,9 @@ gh_output() {
 # Any publication status counts: Launchpad never accepts a version twice,
 # even after deletion, and an accepted upload appears as Pending before it
 # is published. Only entries naming exactly this source, version and series
-# count, and anything but an "entries" array is a failed lookup, not an answer.
+# count. The response must prove its answer: an "entries" array whose every
+# entry has string source, version and series fields, and, for "false", no
+# further page. Anything else is a failed lookup, not an answer.
 ppa_has_source() {
 	local lp_user=$1 ppa=$2 source=$3 version=$4 series=$5 json found rc=0
 	json=$(lp_get "$LP_API/~$lp_user/+archive/ubuntu/$ppa" \
@@ -190,12 +192,18 @@ ppa_has_source() {
 	44) die "PPA ppa:$lp_user/$ppa does not exist yet (README: Launchpad setup)" ;;
 	*) return "$rc" ;;
 	esac
-	# Not -e: false is a valid answer. A parse error or the error() below
+	# Not -e: false is a valid answer. A parse error or an error() below
 	# exits non-zero.
 	if ! found=$(jq --arg s "$source" --arg v "$version" --arg d "$LP_API/ubuntu/$series" '
-		if (.entries | type) != "array" then error("entries is not an array") else
-			any(.entries[]; type == "object" and .source_package_name == $s
-				and .source_package_version == $v and .distro_series_link == $d)
+		def complete: type == "object" and all(
+			.source_package_name, .source_package_version, .distro_series_link;
+			type == "string");
+		if (.entries | type) != "array" then error("entries is not an array")
+		elif any(.entries[]; complete | not) then error("incomplete entry")
+		elif any(.entries[]; .source_package_name == $s
+			and .source_package_version == $v and .distro_series_link == $d) then true
+		elif .next_collection_link != null then error("more pages")
+		else false
 		end' <<<"$json" 2>/dev/null) || [[ $found != true && $found != false ]]; then
 		log "unexpected Launchpad response for $source $version"
 		return "$LP_TRANSIENT"
