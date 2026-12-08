@@ -3,8 +3,8 @@
 #
 # Manifests (packages/<name>.env) are parsed as data, never sourced: in pull
 # requests they come from untrusted branches, and a strict parser also keeps
-# the Renovate comment and DEBIAN_VERSION line in the shape Renovate's regex
-# manager expects.
+# the Renovate comment and the lines after it in the shape Renovate's regex
+# managers expect.
 
 log() { printf '%s\n' "$*" >&2; }
 die() {
@@ -18,53 +18,124 @@ readonly PACKAGE_NAME_RE='^[a-z0-9][a-z0-9+.-]+$'
 readonly DEBIAN_VERSION_RE='^([0-9]+:)?[0-9][A-Za-z0-9.+~-]*$'
 readonly SUITE_RE='^[a-z][a-z0-9-]*$'
 readonly SERIES_RE='^[a-z]+$'
+# A GitHub owner/repository, a release tag, and a SHA-256 digest.
+readonly GITHUB_REPO_RE='^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$'
+readonly RELEASE_TAG_RE='^v?[0-9][0-9A-Za-z.+-]*$'
+readonly SHA256_RE='^[0-9a-f]{64}$'
+
+# The PPAs a manifest's PPA= can name, all owned by LP_USER.
+#   backports: Debian packages backported to Ubuntu series.
+#   ppa:       software sosheskaz writes, built from its releases.
+readonly PPAS='backports ppa'
+
+# ppa_dependencies PPA -> the PPAs it depends on, one per line. Launchpad
+# builds a PPA's packages with its dependencies' packages available (set by
+# hand on Launchpad, see README "Launchpad setup"); CI adds the same apt
+# sources, so its builds see what Launchpad's builders see.
+ppa_dependencies() {
+	case $1 in
+	backports) ;;
+	ppa) echo backports ;; # Go toolchains (packages/golang-*.env)
+	*) die "unknown PPA '$1' (known: $PPAS)" ;;
+	esac
+}
 
 # manifest_load PATH
-# Sets MANIFEST_PACKAGE, MANIFEST_SUITE, MANIFEST_DEP_NAME,
-# MANIFEST_DEBIAN_VERSION, MANIFEST_SOURCE, MANIFEST_SOURCE_PACKAGE and the
-# array MANIFEST_SERIES. Exits non-zero with a message on any malformed input.
+# Sets, for every manifest: MANIFEST_PACKAGE (the file's name),
+# MANIFEST_SOURCE, MANIFEST_PPA, the array MANIFEST_SERIES,
+# MANIFEST_SOURCE_PACKAGE, MANIFEST_DEP_NAME (what Renovate tracks) and
+# MANIFEST_UPSTREAM_VERSION;
+# for SOURCE=debian-backport also MANIFEST_SUITE and MANIFEST_DEBIAN_VERSION;
+# for SOURCE=go-release also MANIFEST_UPSTREAM_TAG, MANIFEST_RELEASE_VERSION
+# (the tag without its v), MANIFEST_SOURCE_SHA256 and MANIFEST_REVISION.
+# Exits non-zero with a message on any malformed input.
 manifest_load() {
-	local path=$1 line key value expect_version=0 series
+	local path=$1 line key value series series_raw='' datasource='' revision=''
+	local expect='' expect_after=''
 	[[ -f $path ]] || die "$path: manifest not found"
 
 	MANIFEST_PACKAGE=$(basename "$path" .env)
 	[[ $MANIFEST_PACKAGE =~ $PACKAGE_NAME_RE ]] || die "$path: invalid package name '$MANIFEST_PACKAGE'"
 	MANIFEST_SUITE='' MANIFEST_DEP_NAME='' MANIFEST_DEBIAN_VERSION=''
-	MANIFEST_SOURCE='' MANIFEST_SOURCE_PACKAGE='' MANIFEST_SERIES=()
-	local series_raw=''
+	MANIFEST_SOURCE='' MANIFEST_SOURCE_PACKAGE='' MANIFEST_SERIES=() MANIFEST_PPA=''
+	MANIFEST_UPSTREAM_TAG='' MANIFEST_RELEASE_VERSION='' MANIFEST_SOURCE_SHA256=''
+	MANIFEST_REVISION='' MANIFEST_UPSTREAM_VERSION=''
 
 	while IFS= read -r line || [[ -n $line ]]; do
 		if [[ $line =~ ^#[[:space:]]*renovate:[[:space:]]*suite=([^[:space:]]+)[[:space:]]+depName=([^[:space:]]+)[[:space:]]*$ ]]; then
-			MANIFEST_SUITE=${BASH_REMATCH[1]}
-			MANIFEST_DEP_NAME=${BASH_REMATCH[2]}
-			expect_version=1
+			datasource=deb MANIFEST_SUITE=${BASH_REMATCH[1]} MANIFEST_DEP_NAME=${BASH_REMATCH[2]}
+			expect=DEBIAN_VERSION expect_after="the '# renovate:' comment"
 			continue
 		fi
-		if ((expect_version)) && [[ ! $line =~ ^DEBIAN_VERSION= ]]; then
-			die "$path: DEBIAN_VERSION= must be the line right after the '# renovate:' comment (Renovate's matcher requires it)"
+		if [[ $line =~ ^#[[:space:]]*renovate:[[:space:]]*datasource=github-release-attachments[[:space:]]+depName=([^[:space:]]+)[[:space:]]*$ ]]; then
+			datasource=github-release-attachments MANIFEST_DEP_NAME=${BASH_REMATCH[1]}
+			expect=UPSTREAM_TAG expect_after="the '# renovate:' comment"
+			continue
 		fi
-		expect_version=0
+		if [[ -n $expect && ! $line =~ ^$expect= ]]; then
+			die "$path: $expect= must be the line right after $expect_after (Renovate's matcher requires it)"
+		fi
+		# Renovate matches the release tag and its source archive's digest
+		# together, so the digest line must follow the tag line.
+		if [[ $expect == UPSTREAM_TAG ]]; then
+			expect=SOURCE_SHA256 expect_after=UPSTREAM_TAG=
+		else
+			expect=''
+		fi
 		[[ $line =~ ^[[:space:]]*(#.*)?$ ]] && continue
-		[[ $line =~ ^([A-Z_]+)=(.*)$ ]] || die "$path: unparseable line: $line"
+		[[ $line =~ ^([A-Z_0-9]+)=(.*)$ ]] || die "$path: unparseable line: $line"
 		key=${BASH_REMATCH[1]} value=${BASH_REMATCH[2]}
-		# DEBIAN_VERSION stays unquoted: Renovate's \S+ would capture quotes.
-		if [[ $key != DEBIAN_VERSION && $value =~ ^\"(.*)\"$ ]]; then value=${BASH_REMATCH[1]}; fi
+		# Values Renovate reads stay unquoted: its \S+ would capture quotes.
+		case $key in
+		DEBIAN_VERSION | UPSTREAM_TAG | SOURCE_SHA256) ;;
+		*) if [[ $value =~ ^\"(.*)\"$ ]]; then value=${BASH_REMATCH[1]}; fi ;;
+		esac
 		case $key in
 		DEBIAN_VERSION) MANIFEST_DEBIAN_VERSION=$value ;;
+		UPSTREAM_TAG) MANIFEST_UPSTREAM_TAG=$value ;;
+		SOURCE_SHA256) MANIFEST_SOURCE_SHA256=$value ;;
 		SOURCE) MANIFEST_SOURCE=$value ;;
+		PPA) MANIFEST_PPA=$value ;;
 		SERIES) series_raw=$value ;;
 		SOURCE_PACKAGE) MANIFEST_SOURCE_PACKAGE=$value ;;
+		REVISION) revision=$value ;;
 		*) die "$path: unknown key $key" ;;
 		esac
 	done <"$path"
+	[[ -z $expect ]] || die "$path: $expect= must be the line right after $expect_after (Renovate's matcher requires it)"
 
-	[[ -n $MANIFEST_SUITE ]] || die "$path: missing '# renovate: suite=<suite> depName=<binary>' comment"
-	[[ $MANIFEST_SUITE =~ $SUITE_RE ]] || die "$path: invalid suite '$MANIFEST_SUITE'"
-	[[ $MANIFEST_DEP_NAME =~ $PACKAGE_NAME_RE ]] || die "$path: invalid depName '$MANIFEST_DEP_NAME'"
-	[[ $MANIFEST_DEBIAN_VERSION =~ $DEBIAN_VERSION_RE ]] || die "$path: invalid DEBIAN_VERSION '$MANIFEST_DEBIAN_VERSION'"
-	[[ $MANIFEST_SOURCE == debian-backport ]] || die "$path: unsupported SOURCE '$MANIFEST_SOURCE' (supported: debian-backport)"
-	: "${MANIFEST_SOURCE_PACKAGE:=$MANIFEST_DEP_NAME}"
-	[[ $MANIFEST_SOURCE_PACKAGE =~ $PACKAGE_NAME_RE ]] || die "$path: invalid SOURCE_PACKAGE '$MANIFEST_SOURCE_PACKAGE'"
+	case $MANIFEST_SOURCE in
+	debian-backport)
+		[[ $datasource == deb ]] || die "$path: missing '# renovate: suite=<suite> depName=<binary>' comment"
+		[[ $MANIFEST_SUITE =~ $SUITE_RE ]] || die "$path: invalid suite '$MANIFEST_SUITE'"
+		[[ $MANIFEST_DEP_NAME =~ $PACKAGE_NAME_RE ]] || die "$path: invalid depName '$MANIFEST_DEP_NAME'"
+		[[ $MANIFEST_DEBIAN_VERSION =~ $DEBIAN_VERSION_RE ]] || die "$path: invalid DEBIAN_VERSION '$MANIFEST_DEBIAN_VERSION'"
+		[[ -z $MANIFEST_UPSTREAM_TAG$MANIFEST_SOURCE_SHA256$revision ]] ||
+			die "$path: UPSTREAM_TAG, SOURCE_SHA256 and REVISION are for SOURCE=go-release"
+		: "${MANIFEST_SOURCE_PACKAGE:=$MANIFEST_DEP_NAME}"
+		[[ $MANIFEST_SOURCE_PACKAGE =~ $PACKAGE_NAME_RE ]] || die "$path: invalid SOURCE_PACKAGE '$MANIFEST_SOURCE_PACKAGE'"
+		MANIFEST_UPSTREAM_VERSION=$(upstream_version "$MANIFEST_DEBIAN_VERSION")
+		;;
+	go-release)
+		[[ $datasource == github-release-attachments ]] ||
+			die "$path: missing '# renovate: datasource=github-release-attachments depName=<owner>/<repo>' comment"
+		[[ $MANIFEST_DEP_NAME =~ $GITHUB_REPO_RE ]] || die "$path: invalid depName '$MANIFEST_DEP_NAME' (expected <owner>/<repo>)"
+		[[ $MANIFEST_UPSTREAM_TAG =~ $RELEASE_TAG_RE ]] || die "$path: invalid UPSTREAM_TAG '$MANIFEST_UPSTREAM_TAG'"
+		[[ $MANIFEST_SOURCE_SHA256 =~ $SHA256_RE ]] || die "$path: invalid SOURCE_SHA256 '$MANIFEST_SOURCE_SHA256'"
+		[[ -z $MANIFEST_DEBIAN_VERSION$MANIFEST_SOURCE_PACKAGE ]] ||
+			die "$path: DEBIAN_VERSION and SOURCE_PACKAGE are for SOURCE=debian-backport"
+		MANIFEST_REVISION=${revision:-1}
+		[[ $MANIFEST_REVISION =~ ^[1-9][0-9]*$ ]] || die "$path: invalid REVISION '$MANIFEST_REVISION'"
+		MANIFEST_SOURCE_PACKAGE=$MANIFEST_PACKAGE
+		MANIFEST_RELEASE_VERSION=${MANIFEST_UPSTREAM_TAG#v}
+		# A pre-release (1.0.0-rc.1) sorts before its release only with '~'.
+		MANIFEST_UPSTREAM_VERSION=${MANIFEST_RELEASE_VERSION//-/\~}
+		;;
+	*) die "$path: unsupported SOURCE '$MANIFEST_SOURCE' (supported: debian-backport, go-release)" ;;
+	esac
+
+	[[ -n $MANIFEST_PPA && " $PPAS " == *" $MANIFEST_PPA "* ]] ||
+		die "$path: PPA must name one of this repository's PPAs ($PPAS), got '$MANIFEST_PPA'"
 
 	read -r -a MANIFEST_SERIES <<<"$series_raw"
 	((${#MANIFEST_SERIES[@]} > 0)) || die "$path: SERIES is empty"
@@ -102,6 +173,24 @@ readonly PPA_SUFFIX='~ppa1'
 backport_version() {
 	[[ $2 =~ ^[0-9]+\.[0-9]+$ ]] || die "invalid Ubuntu series version '$2'"
 	printf '%s~bpo%s.1%s\n' "$1" "$2" "$PPA_SUFFIX"
+}
+
+# manifest_version SERIES_VERSION -> the loaded manifest's package version on
+# the series with that version (26.04):
+#   debian-backport: backport_version, e.g. 3.5.3-1~bpo26.04.1~ppa1
+#   go-release:      e.g. 0.5.1-0ppa1~ubuntu26.04.1, as ppa:git-core/ppa
+#     versions git. The -0 revision says the packaging is not Debian's, so
+#     any package Debian or Ubuntu ships (-1) sorts above it. Launchpad
+#     accepts a version once per PPA across all series, hence the series
+#     suffix; it also makes a later series' build sort above an earlier one.
+#     REVISION publishes a packaging change for the same release.
+manifest_version() {
+	[[ $1 =~ ^[0-9]+\.[0-9]+$ ]] || die "invalid Ubuntu series version '$1'"
+	case $MANIFEST_SOURCE in
+	debian-backport) backport_version "$MANIFEST_DEBIAN_VERSION" "$1" ;;
+	go-release) printf '%s-0ppa%s~ubuntu%s.1\n' "$MANIFEST_UPSTREAM_VERSION" "$MANIFEST_REVISION" "$1" ;;
+	*) die "manifest_version: no manifest loaded" ;;
+	esac
 }
 
 # Launchpad API calls return 0 on success, LP_TRANSIENT for failures worth
@@ -209,4 +298,110 @@ ppa_has_source() {
 		return "$LP_TRANSIENT"
 	fi
 	printf '%s\n' "$found"
+}
+
+# --- Building source packages (build-source*.sh) -----------------------------
+
+# require_series_container SERIES: fail unless this is an ubuntu:SERIES
+# system; a source package is built on the series it targets.
+require_series_container() {
+	local codename
+	# shellcheck source=/dev/null
+	codename=$(. /etc/os-release && printf '%s' "${VERSION_CODENAME:-}")
+	[[ $codename == "$1" ]] ||
+		die "running on '${codename:-unknown}'; build $1 packages in an ubuntu:$1 container"
+}
+
+# changelog_identity: export DEBFULLNAME and DEBEMAIL, which name the author
+# of changelog entries. They default to a CI placeholder unless
+# REQUIRE_IDENTITY=1, as for uploads.
+changelog_identity() {
+	if [[ ${REQUIRE_IDENTITY:-0} == 1 ]]; then
+		[[ -n ${DEBFULLNAME:-} && -n ${DEBEMAIL:-} ]] ||
+			die "DEBFULLNAME and DEBEMAIL repository variables must be set for uploads (see README)"
+	fi
+	export DEBFULLNAME=${DEBFULLNAME:-ubuntu-backports CI}
+	export DEBEMAIL=${DEBEMAIL:-ci@ubuntu-backports.invalid}
+	[[ $DEBFULLNAME$DEBEMAIL != *[$'\n\r']* ]] || die "DEBFULLNAME and DEBEMAIL must be single lines"
+}
+
+# add_ppa_dependency_sources PPA SERIES: add the apt sources Launchpad's
+# builders have for PPA (see ppa_dependencies), then update. Each source's
+# key is the one whose fingerprint Launchpad reports for that PPA; the
+# keyserver only supplies the key material. Needs LP_USER when PPA has
+# dependencies.
+add_ppa_dependency_sources() {
+	local ppa=$1 series=$2 dep json fingerprint keyring gpg_home rc got
+	local -a deps
+	ppa_dependencies "$ppa" >/dev/null # dies on an unknown PPA
+	mapfile -t deps < <(ppa_dependencies "$ppa")
+	((${#deps[@]})) || return 0
+	[[ ${LP_USER:-} =~ $PACKAGE_NAME_RE ]] ||
+		die "LP_USER is unset or invalid; the $ppa PPA builds against ${deps[*]} (repository variable, see README)"
+	mkdir -p /etc/apt/keyrings
+	for dep in "${deps[@]}"; do
+		rc=0
+		json=$(lp_get "$LP_API/~$LP_USER/+archive/ubuntu/$dep") || rc=$?
+		case $rc in
+		0) ;;
+		44) die "ppa:$LP_USER/$dep, which $ppa depends on, does not exist" ;;
+		*) die "could not look up ppa:$LP_USER/$dep on Launchpad" ;;
+		esac
+		fingerprint=$(jq -er '.signing_key_fingerprint | strings | select(test("^[0-9A-F]{40}$"))' <<<"$json") ||
+			die "ppa:$LP_USER/$dep has no signing key yet (nothing has been published to it)"
+		keyring=/etc/apt/keyrings/ppa-$LP_USER-$dep.gpg
+		curl --fail --silent --show-error --location --retry 3 --connect-timeout 10 --max-time 60 \
+			"https://keyserver.ubuntu.com/pks/lookup?op=get&options=mr&search=0x$fingerprint" |
+			gpg --dearmor >"$keyring.new" || die "could not fetch key $fingerprint for ppa:$LP_USER/$dep"
+		gpg_home=$(mktemp -d)
+		got=$(gpg --homedir "$gpg_home" --batch --with-colons --show-keys "$keyring.new" | awk -F: '$1 == "pub" { n++ } $1 == "fpr" && !f { f = $10 } END { print n + 0, f }')
+		rm -rf -- "$gpg_home"
+		[[ $got == "1 $fingerprint" ]] ||
+			die "keyserver returned something other than exactly key $fingerprint for ppa:$LP_USER/$dep (got: $got)"
+		mv -- "$keyring.new" "$keyring"
+		cat >"/etc/apt/sources.list.d/ppa-$LP_USER-$dep.sources" <<SOURCES
+Types: deb
+URIs: https://ppa.launchpadcontent.net/$LP_USER/$dep/ubuntu
+Suites: $series
+Components: main
+Signed-By: $keyring
+SOURCES
+		log "added ppa:$LP_USER/$dep (key $fingerprint), which the $ppa PPA builds against"
+	done
+	apt-get update --error-on=any
+}
+
+# require_sorts_above_archive DSC VERSION: every binary the source package
+# builds must sort above every version apt can already see for it (the
+# series' archive and any PPA sources), or apt would never pick ours.
+require_sorts_above_archive() {
+	local dsc=$1 version=$2 bin archive_version
+	local -a binaries
+	mapfile -t binaries < <(python3 -c '
+import sys
+from debian.deb822 import Dsc
+with open(sys.argv[1]) as f:
+    print("\n".join(b.strip() for b in Dsc(f)["Binary"].split(",") if b.strip()))
+' "$dsc")
+	((${#binaries[@]})) || die "$dsc lists no binary packages"
+	for bin in "${binaries[@]}"; do
+		while read -r archive_version; do
+			[[ -n $archive_version ]] || continue
+			dpkg --compare-versions "$version" gt "$archive_version" ||
+				die "$version does not sort above $bin $archive_version, which apt already offers"
+			log "$bin: $version > $archive_version"
+		done < <(apt-cache show "$bin" 2>/dev/null | sed -n 's/^Version: //p')
+	done
+}
+
+# collect_source_package CHANGES OUTDIR: copy a _source.changes and the files
+# it lists (from the same directory) to OUTDIR.
+collect_source_package() {
+	local changes=$1 outdir=$2 dir f
+	dir=$(dirname "$changes")
+	awk '/^Files:/ { in_files = 1; next } /^[^ ]/ { in_files = 0 } in_files { print $5 }' "$changes" |
+		while read -r f; do cp -- "$dir/$f" "$outdir/"; done
+	cp -- "$changes" "$outdir/"
+	log "source package:"
+	ls -l "$outdir" >&2
 }

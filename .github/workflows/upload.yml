@@ -1,8 +1,8 @@
 name: Upload
 
-# On merge to main, signs and uploads each changed package to the Launchpad
-# PPA, which builds the binaries. Merging is the approval. Versions already in
-# the PPA are skipped, so re-runs are no-ops.
+# On merge to main, signs and uploads each changed package to its Launchpad
+# PPA (the manifest's PPA=), which builds the binaries. Merging is the
+# approval. Versions already in the PPA are skipped, so re-runs are no-ops.
 #
 # The source is built in a job without the signing key; only the final job
 # runs in the `launchpad` environment, on the bare runner, and it never
@@ -71,7 +71,6 @@ jobs:
       PACKAGE: ${{ matrix.target.package }}
       SERIES: ${{ matrix.target.series }}
       LP_USER: ${{ vars.LP_USER }}
-      PPA_NAME: ${{ vars.PPA_NAME }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -130,7 +129,7 @@ jobs:
       PACKAGE: ${{ matrix.target.package }}
       SERIES: ${{ matrix.target.series }}
       LP_USER: ${{ vars.LP_USER }}
-      PPA_NAME: ${{ vars.PPA_NAME }}
+      PPA: ${{ matrix.target.ppa }}
       SIGNING_KEY_ID: ${{ vars.SIGNING_KEY_ID }}
     steps:
       - name: Checkout
@@ -144,7 +143,6 @@ jobs:
         run: |
           missing=()
           [[ -n $LP_USER ]] || missing+=("variable LP_USER")
-          [[ -n $PPA_NAME ]] || missing+=("variable PPA_NAME")
           [[ -n $SIGNING_KEY_ID ]] || missing+=("environment variable SIGNING_KEY_ID")
           [[ $HAS_SIGNING_KEY == true ]] || missing+=("environment secret LP_SIGNING_KEY")
           if ((${#missing[@]})); then
@@ -177,10 +175,10 @@ jobs:
         if: steps.published.outputs.published == 'false'
         run: scripts/sign-source.sh out/source
 
-      - name: Upload to ppa:${{ vars.LP_USER }}/${{ vars.PPA_NAME }}
+      - name: Upload to ppa:${{ vars.LP_USER }}/${{ matrix.target.ppa }}
         id: dput
         if: steps.published.outputs.published == 'false'
-        run: dput "ppa:$LP_USER/$PPA_NAME" out/source/*_source.changes
+        run: dput "ppa:$LP_USER/$PPA" out/source/*_source.changes
 
       # Before the wait below: the key is not needed once the files are sent.
       - name: Remove signing key
@@ -201,4 +199,4 @@ jobs:
         if: steps.published.outputs.published == 'true'
         env:
           VERSION: ${{ steps.published.outputs.version }}
-        run: echo "::notice::$PACKAGE $VERSION is already in ppa:$LP_USER/$PPA_NAME; nothing to upload."
+        run: echo "::notice::$PACKAGE $VERSION is already in ppa:$LP_USER/$PPA; nothing to upload."

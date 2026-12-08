@@ -1,0 +1,76 @@
+#!/usr/bin/make -f
+# debian/rules shared by every Go program packaged from its release's
+# vendored source archive (SOURCE=go-release). scripts/build-source-go.sh
+# copies it into each source package, next to the debian/go.mk it writes.
+#
+# Launchpad builds offline, as an unprivileged user with no home directory.
+# So the build reads modules only from vendor/, never downloads a module or
+# a toolchain, and keeps its caches in the build tree.
+#
+# build-source-go.sh only writes values of [A-Za-z0-9._~/+-] to go.mk, and
+# package names are narrower still. Paths below are quoted anyway: they
+# start with $(CURDIR), the directory the builder chose.
+
+include debian/go.mk
+include /usr/share/dpkg/pkg-info.mk
+
+BINARY := $(DEB_SOURCE)
+BUILD := $(CURDIR)/debian/.build
+DESTDIR := $(CURDIR)/debian/$(BINARY)
+
+export CGO_ENABLED := 0
+export GOFLAGS := -mod=vendor
+export GOPROXY := off
+export GOTOOLCHAIN := local
+export GOENV := off
+export GOWORK := off
+export GOCACHE := $(BUILD)/cache
+export GOPATH := $(BUILD)/gopath
+export GOMODCACHE := $(BUILD)/gopath/pkg/mod
+
+%:
+	dh $@
+
+override_dh_auto_configure:
+
+# The same flags as the upstream release builds, but without -s -w:
+# dh_strip strips the binary and keeps its debug symbols in a -dbgsym package.
+override_dh_auto_build:
+	'$(GO)' build -trimpath -o '$(BUILD)/bin/$(BINARY)' \
+		-ldflags='-X $(GO_MODULE)/internal/version.version=$(GO_RELEASE_VERSION)' .
+	mkdir -p '$(BUILD)/completions'
+	'$(BUILD)/bin/$(BINARY)' completion bash >'$(BUILD)/completions/$(BINARY).bash'
+	'$(BUILD)/bin/$(BINARY)' completion zsh >'$(BUILD)/completions/$(BINARY).zsh'
+	'$(BUILD)/bin/$(BINARY)' completion fish >'$(BUILD)/completions/$(BINARY).fish'
+
+# Not -trimpath: some tests find their own source files through runtime.Caller.
+override_dh_auto_test:
+ifeq (,$(filter nocheck,$(DEB_BUILD_OPTIONS)))
+	'$(GO)' test ./...
+endif
+
+override_dh_auto_install:
+	install -D -m 0755 '$(BUILD)/bin/$(BINARY)' '$(DESTDIR)/usr/bin/$(BINARY)'
+	install -D -m 0644 '$(BUILD)/completions/$(BINARY).bash' \
+		'$(DESTDIR)/usr/share/bash-completion/completions/$(BINARY)'
+	install -D -m 0644 '$(BUILD)/completions/$(BINARY).zsh' \
+		'$(DESTDIR)/usr/share/zsh/vendor-completions/_$(BINARY)'
+	install -D -m 0644 '$(BUILD)/completions/$(BINARY).fish' \
+		'$(DESTDIR)/usr/share/fish/vendor_completions.d/$(BINARY).fish'
+	# The vendored modules are linked into the binary, so ship their
+	# license and notice files with it. find passes the (upstream-chosen)
+	# file names to install directly, never through a shell.
+	cd vendor && find . -type f ! -name '*.go' \( -iname 'LICENSE*' -o -iname 'LICENCE*' \
+		-o -iname 'COPYING*' -o -iname 'NOTICE*' \) \
+		-exec install -D -m 0644 {} '$(DESTDIR)/usr/share/doc/$(BINARY)/vendor/{}' \;
+
+override_dh_auto_clean:
+	rm -rf '$(BUILD)'
+
+# dwz does not handle Go's DWARF; dh-golang skips it too.
+override_dh_dwz:
+
+# Record the Go toolchain compiled into the static binary, so a Go security
+# update shows which packages need rebuilding.
+override_dh_gencontrol:
+	dh_gencontrol -- -Vgo:Static-Built-Using="$(shell dpkg-query -W -f='$${source:Package} (= $${source:Version})' '$(GO_TOOLCHAIN_PACKAGE)')"

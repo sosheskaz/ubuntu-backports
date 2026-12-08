@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Print the build matrix for package manifests as compact JSON:
-#   {"include":[{"package":"htop","series":"resolute"}]}
+#   {"include":[{"package":"htop","series":"resolute","ppa":"backports"}]}
 #
 # Usage:
 #   changed-packages.sh --base REF [--head REF] [--rebuild-all-on PATHSPEC]...
-#       Packages whose packages/<name>.env or packages/<name>.smoke.sh changed
-#       between the merge base of REF and HEAD (default HEAD). Deleted
+#       Packages whose packages/<name>.env, packages/<name>.smoke.sh or
+#       packaging in packages/<name>/ changed between the merge base of REF
+#       and HEAD (default HEAD). Deleted
 #       manifests are skipped. If any --rebuild-all-on pathspec changed (the
 #       build pipeline itself), every package is included. A REF of all zeros
 #       (first push of a branch) or one that is not in the local history also
@@ -76,7 +77,7 @@ diff)
 		# add survives --diff-filter=d.
 		mapfile -t names < <(
 			git diff --name-only --no-renames --diff-filter=d "$base...$head" -- packages/ |
-				sed -nE 's#^packages/([^/]+)\.(env|smoke\.sh)$#\1#p' |
+				sed -nE -e 's#^packages/([^/]+)\.(env|smoke\.sh)$#\1#p' -e 's#^packages/([^/]+)/.*#\1#p' |
 				sort -u
 		)
 	fi
@@ -89,10 +90,10 @@ for name in "${names[@]}"; do
 	[[ -f packages/$name.env ]] || continue
 	manifest_load "packages/$name.env"
 	for series in "${MANIFEST_SERIES[@]}"; do
-		entries+=("$name" "$series")
+		entries+=("$name" "$series" "$MANIFEST_PPA")
 	done
 done
 
 jq -cn '$ARGS.positional as $a
-	| {include: [range(0; $a | length; 2) | {package: $a[.], series: $a[. + 1]}]}' \
+	| {include: [range(0; $a | length; 3) | {package: $a[.], series: $a[. + 1], ppa: $a[. + 2]}]}' \
 	--args "${entries[@]}"

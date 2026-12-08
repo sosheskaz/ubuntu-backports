@@ -29,6 +29,21 @@
       // is not proposed as a source version that doesn't exist.
       extractVersionTemplate: '^(?<version>.+?)(?:\\+b\\d+)?$',
     },
+    {
+      // SOURCE=go-release manifests: a GitHub release tag and the digest of
+      // its vendored source archive, updated together. The datasource finds
+      // the next release's digest in its checksums file. See README
+      // "Packaging a Go program".
+      customType: 'regex',
+      managerFilePatterns: [
+        '/^packages/[^/]+\\.env$/',
+      ],
+      matchStrings: [
+        '#\\s*renovate:\\s*datasource=github-release-attachments\\s+depName=(?<depName>\\S+)\\s*\\n\\s*UPSTREAM_TAG=(?<currentValue>\\S+)\\s*\\n\\s*SOURCE_SHA256=(?<currentDigest>[0-9a-f]{64})',
+      ],
+      datasourceTemplate: 'github-release-attachments',
+      versioningTemplate: 'semver',
+    },
   ],
   packageRules: [
     {
@@ -54,6 +69,17 @@
       ],
       minimumReleaseAge: null,
       semanticCommitScope: 'backport',
+      automerge: false,
+    },
+    {
+      // Merging is the review, so there is no soak period: the releases
+      // are the repository owner's own.
+      description: 'Go programs in ppa:sosheskaz/ppa: one reviewed PR per release; merging uploads it.',
+      matchDatasources: [
+        'github-release-attachments',
+      ],
+      minimumReleaseAge: null,
+      semanticCommitScope: 'ppa',
       automerge: false,
     },
     {

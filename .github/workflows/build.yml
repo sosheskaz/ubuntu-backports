@@ -72,7 +72,7 @@ jobs:
         run: |
           # A pipeline change rebuilds every package so it is tested before
           # upload.yml relies on it.
-          pipeline=(--rebuild-all-on scripts/ --rebuild-all-on .github/workflows/build.yml)
+          pipeline=(--rebuild-all-on scripts/ --rebuild-all-on packaging/ --rebuild-all-on .github/workflows/build.yml)
           case $EVENT in
             pull_request) args=(--base "$PR_BASE" "${pipeline[@]}") ;;
             push) args=(--base "$PUSH_BEFORE" "${pipeline[@]}") ;;
@@ -101,6 +101,7 @@ jobs:
     env:
       PACKAGE: ${{ matrix.target.package }}
       SERIES: ${{ matrix.target.series }}
+      LP_USER: ${{ vars.LP_USER }} # owner of the PPAs a package's PPA builds against
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
