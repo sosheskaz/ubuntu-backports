@@ -154,10 +154,18 @@ jobs:
           pattern: source-*
           path: out
 
+      # download-artifact extracts a single matching artifact straight into
+      # out/, but several into out/<artifact>/, so locate the packages instead
+      # of assuming a layout.
       - name: Rehearse signing and upload (throwaway key)
         run: |
-          for dir in out/source-*/; do
-            scripts/rehearse-upload.sh "$dir"
+          mapfile -t changes < <(find out -name '*_source.changes' | sort)
+          if ((${#changes[@]} == 0)); then
+            echo "::error::no source packages were downloaded"
+            exit 1
+          fi
+          for c in "${changes[@]}"; do
+            scripts/rehearse-upload.sh "$(dirname "$c")"
           done
 
   # Single required check: succeeds when every job passed or was skipped
