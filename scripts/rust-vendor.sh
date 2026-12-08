@@ -69,6 +69,8 @@ cp -a "$tree" "$work/vendoring"
 )
 python3 -I "$helper" lock-subset "$tree/Cargo.lock" "$work/vendoring/Cargo.lock"
 cp -- "$work/vendoring/Cargo.lock" "$reportdir/Cargo.lock"
+# Every crate whose code ships must be under a permissive licence.
+python3 -I "$helper" licenses "$work/rust-vendor"
 
 # cargo would refuse a crate whose rust-version is newer than rustc; checking
 # here names the crate and the toolchains that would work.

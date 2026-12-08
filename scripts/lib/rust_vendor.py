@@ -6,6 +6,9 @@ Usage: rust_vendor.py COMMAND ARGS...  (run with python3 -I)
   lock-subset UPSTREAM_LOCK VENDORED_LOCK
       Fail unless every package in VENDORED_LOCK is in UPSTREAM_LOCK with the
       same version, source and checksum. Vendoring may only drop packages.
+  licenses VENDOR_DIR
+      Fail unless every vendored crate with code can be used under licences
+      from LICENSE_ALLOWLIST alone, per its Cargo.toml license expression.
   msrv VENDOR_DIR ROOT_CARGO_TOML
       Print "<version> <crate>@<version>" for the highest rust-version
       declared by the root crate or a vendored crate with code.
@@ -84,6 +87,108 @@ def vendored_crates(vendor_dir):
             manifest = tomllib.load(f)
         package = manifest.get("package", {})
         yield package.get("name", crate_dir.name), str(package.get("version", "?")), manifest
+
+
+# Permissive licences (SPDX identifiers) a vendored crate may be used under:
+# their terms ask nothing of the PPA beyond keeping notices, which the source
+# package does. Anything else is a decision for a human, not this check.
+LICENSE_ALLOWLIST = {
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "Unlicense",
+    "Zlib",
+}
+_ALLOWED = {lic.casefold() for lic in LICENSE_ALLOWLIST}
+
+
+def license_allowed(expression):
+    """Whether an SPDX license expression can be satisfied with allowlisted
+    licences alone: OR needs one side, AND both. crates.io still has the
+    legacy "MIT/Apache-2.0" form, which means OR. Raises ValueError on syntax
+    it cannot read."""
+    tokens = re.findall(r"[()]|[^\s()]+", expression.replace("/", " OR "))
+    pos = 0
+
+    def peek():
+        return tokens[pos].upper() if pos < len(tokens) else None
+
+    def take(what=None):
+        """Consume one token; with `what`, it must be an identifier."""
+        nonlocal pos
+        if what and (peek() is None or peek() in ("AND", "OR", "WITH", "(", ")")):
+            raise ValueError(f"expected {what} at token {pos + 1}")
+        pos += 1
+        return tokens[pos - 1]
+
+    # Every operand is parsed, even once the result is known, so that bad
+    # syntax anywhere is reported rather than short-circuited past.
+    def disjunction():
+        ok = conjunction()
+        while peek() == "OR":
+            take()
+            ok = conjunction() or ok
+        return ok
+
+    def conjunction():
+        ok = term()
+        while peek() == "AND":
+            take()
+            ok = term() and ok
+        return ok
+
+    def term():
+        if peek() == "(":
+            take()
+            ok = disjunction()
+            if peek() != ")":
+                raise ValueError("unbalanced parenthesis")
+            take()
+            return ok
+        lic = take("a licence")
+        if peek() == "WITH":
+            take()
+            lic = f"{lic} WITH {take('an exception')}"
+        return lic.casefold() in _ALLOWED
+
+    ok = disjunction()
+    if pos != len(tokens):
+        raise ValueError(f"unexpected {tokens[pos]!r}")
+    return ok
+
+
+def licenses(vendor_dir):
+    problems = []
+    count = 0
+    for name, version, manifest in vendored_crates(vendor_dir):
+        count += 1
+        package = manifest.get("package", {})
+        expression = package.get("license")
+        if not isinstance(expression, str) or not expression.strip():
+            hint = f" (license-file: {package['license-file']})" if "license-file" in package else ""
+            problems.append(f"{name}@{version}: no SPDX license expression{hint}")
+            continue
+        try:
+            if not license_allowed(expression):
+                problems.append(f"{name}@{version}: {expression}")
+        except ValueError as e:
+            problems.append(f"{name}@{version}: cannot read {expression!r}: {e}")
+    if problems:
+        die(
+            "these vendored crates are not available under the allowlisted licences "
+            "(LICENSE_ALLOWLIST in scripts/lib/rust_vendor.py):\n  " + "\n  ".join(problems)
+        )
+    print(f"all {count} vendored crates with code are under allowlisted licences", file=sys.stderr)
 
 
 def version_key(v):
@@ -212,6 +317,7 @@ def rewrite_rules(rules_path, toolchain):
 
 COMMANDS = {
     "lock-subset": (lock_subset, 2),
+    "licenses": (licenses, 1),
     "msrv": (msrv, 2),
     "rewrite-control": (rewrite_control, 3),
     "rewrite-rules": (rewrite_rules, 2),

@@ -105,6 +105,19 @@ example_msrv_names_the_crate_that_needs_the_newest_rustc() {
 	assert_eq '1.95 sysinfo@0.39.6' "$(helper msrv vendor Cargo.toml)"
 }
 
+example_every_vendored_crate_must_be_under_allowlisted_licences() {
+	new_scratch
+	write_crate vendor/clap 4.6.7 1.85 --license='MIT OR Apache-2.0'
+	write_crate vendor/unicode-ident 1.0.22 1.31 --license='(MIT OR Apache-2.0) AND Unicode-3.0'
+	write_crate vendor/memchr 2.7.6 1.61 --license='Unlicense/MIT' # crates.io's legacy "/" means OR
+	# Another platform's stub ships no code, so its licence does not matter.
+	write_crate vendor/windows-only 1.0.0 1.70 --stub --license='GPL-3.0-only'
+	helper licenses vendor
+
+	write_crate vendor/readline-ish 1.0.0 1.70 --license='GPL-3.0-or-later'
+	assert_fails 'readline-ish@1.0.0: GPL-3.0-or-later' helper licenses vendor
+}
+
 example_a_vendor_tarball_already_in_the_ppa_is_reused_byte_for_byte() {
 	new_scratch
 	new_fake_launchpad
@@ -156,6 +169,37 @@ test_changed_checksum_for_a_locked_crate_fails() {
 	sed -i.bak 's/^checksum = .*/checksum = "0000"/' tampered.lock
 
 	assert_fails 'checksum changed: clap@4.6.7' helper lock-subset upstream.lock tampered.lock
+}
+
+test_licence_expressions_are_read_as_spdx() {
+	new_scratch
+	local expr
+	for expr in 'MIT' 'mit or apache-2.0' 'Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT' \
+		'MIT/Apache-2.0' '(MIT OR Apache-2.0) AND BSD-3-Clause' 'GPL-3.0-only OR MIT' \
+		'((Zlib))' 'MIT OR (Apache-2.0 AND GPL-2.0-only)'; do
+		rm -rf vendor && write_crate vendor/c 1.0.0 1.70 --license="$expr"
+		helper licenses vendor 2>/dev/null || {
+			echo "rejected allowed expression: $expr" >&2
+			return 1
+		}
+	done
+	for expr in 'GPL-3.0-only' 'MIT AND GPL-2.0-only' 'Apache-2.0 WITH Classpath-exception-2.0' \
+		'(MIT AND LGPL-2.1-or-later) OR GPL-3.0-only' 'MIT+'; do
+		rm -rf vendor && write_crate vendor/c 1.0.0 1.70 --license="$expr"
+		assert_fails "c@1.0.0: $expr" helper licenses vendor
+	done
+	for expr in 'MIT OR' '(MIT' 'MIT)' 'MIT Apache-2.0' 'MIT WITH' 'OR MIT' 'MIT AND ()'; do
+		rm -rf vendor && write_crate vendor/c 1.0.0 1.70 --license="$expr"
+		assert_fails "c@1.0.0: cannot read" helper licenses vendor
+	done
+}
+
+test_crate_without_a_licence_expression_fails() {
+	new_scratch
+	write_crate vendor/ring-ish 0.17.0 1.66 --no-license
+	assert_fails 'ring-ish@0.17.0: no SPDX license expression (license-file: LICENSE)' helper licenses vendor
+	rm -rf vendor && write_crate vendor/c 1.0.0 1.70 --license='  '
+	assert_fails 'c@1.0.0: no SPDX license expression' helper licenses vendor
 }
 
 test_only_debcargo_packages_are_rewritten() {
@@ -226,13 +270,24 @@ write_lock() {
 	done
 }
 
-# write_crate DIR VERSION RUST_VERSION [--stub]: a vendored crate; a stub is
-# what cargo-vendor-filterer leaves for another platform's crate.
+# write_crate DIR VERSION RUST_VERSION [--stub] [--license=EXPR | --no-license]:
+# a vendored crate, by default under "MIT OR Apache-2.0". A stub is what
+# cargo-vendor-filterer leaves for another platform's crate.
 write_crate() {
-	local dir=$1 version=$2 rust_version=$3
+	local dir=$1 version=$2 rust_version=$3 stub=0 license='license = "MIT OR Apache-2.0"' opt
+	shift 3
+	for opt; do
+		case $opt in
+		--stub) stub=1 ;;
+		--license=*) license="license = \"${opt#--license=}\"" ;;
+		--no-license) license='license-file = "LICENSE"' ;;
+		*) return 1 ;;
+		esac
+	done
 	mkdir -p "$dir/src"
-	printf '[package]\nname = "%s"\nversion = "%s"\nrust-version = "%s"\n' "$(basename "$dir")" "$version" "$rust_version" >"$dir/Cargo.toml"
-	if [[ ${4:-} == --stub ]]; then : >"$dir/src/lib.rs"; else echo 'pub fn f() {}' >"$dir/src/lib.rs"; fi
+	printf '[package]\nname = "%s"\nversion = "%s"\nrust-version = "%s"\n%s\n' \
+		"$(basename "$dir")" "$version" "$rust_version" "$license" >"$dir/Cargo.toml"
+	if ((stub)); then : >"$dir/src/lib.rs"; else echo 'pub fn f() {}' >"$dir/src/lib.rs"; fi
 }
 
 write_root_manifest() {
