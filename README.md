@@ -141,8 +141,10 @@ What this means for the people installing these packages:
 - Advisories are checked when a package's pull request runs. One published
   later isn't reported until that package is built again.
 - Anyone can audit an installed binary: scanners that read cargo-auditable's
-  data (such as `cargo audit bin`, Trivy or Grype) find its crates, and
-  `/usr/share/doc/<package>/Cargo.lock` lists them.
+  data (such as `cargo audit bin`, Trivy or Grype) find exactly the crates
+  compiled into it. `/usr/share/doc/<package>/Cargo.lock` is upstream's
+  lockfile, so it also lists crates only the tests or other platforms use;
+  the advisory scan reads it, and may over-report, but cannot miss a shipped crate.
 - Launchpad keeps one vendor tarball per upstream version. A later Debian
   revision of the same upstream version reuses the PPA's tarball, and the
   build fails before upload if its crates would differ.
