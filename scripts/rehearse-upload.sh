@@ -4,11 +4,11 @@
 # upload.yml uses, then run dput in simulate mode.
 # Usage: rehearse-upload.sh DIR
 set -euo pipefail
-cd "$(dirname "$0")/.."
 # shellcheck source=scripts/lib/common.sh
-. scripts/lib/common.sh
+. "$(dirname "$0")/lib/common.sh"
 
-dir=${1:?usage: rehearse-upload.sh DIR}
+dir=$(abs_dir "${1:?usage: rehearse-upload.sh DIR}")
+cd "$(dirname "$0")/.."
 rehearsal=$(mktemp -d)
 cp -- "$dir"/* "$rehearsal/"
 

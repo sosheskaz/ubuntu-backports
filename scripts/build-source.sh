@@ -10,13 +10,13 @@
 # Environment: DEBFULLNAME/DEBEMAIL name the changelog entry's author
 # (defaults to a CI placeholder unless REQUIRE_IDENTITY=1).
 set -euo pipefail
-cd "$(dirname "$0")/.."
 # shellcheck source=scripts/lib/common.sh
-. scripts/lib/common.sh
+. "$(dirname "$0")/lib/common.sh"
 
 package=${1:?usage: build-source.sh PACKAGE SERIES OUTDIR}
 series=${2:?usage: build-source.sh PACKAGE SERIES OUTDIR}
-outdir=${3:?usage: build-source.sh PACKAGE SERIES OUTDIR}
+outdir=$(abs_dir "${3:?usage: build-source.sh PACKAGE SERIES OUTDIR}" --create)
+cd "$(dirname "$0")/.."
 
 manifest_load "packages/$package.env"
 manifest_targets "$series"
@@ -97,7 +97,6 @@ for bin in "${binaries[@]}"; do
 	done < <(apt-cache show "$bin" 2>/dev/null | sed -n 's/^Version: //p')
 done
 
-mkdir -p "$outdir"
 awk '/^Files:/ { in_files = 1; next } /^[^ ]/ { in_files = 0 } in_files { print $5 }' "$changes" |
 	while read -r f; do cp -- "$work/$f" "$outdir/"; done
 cp -- "$changes" "$outdir/"

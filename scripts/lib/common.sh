@@ -73,6 +73,14 @@ manifest_load() {
 	done
 }
 
+# abs_dir DIR [--create]: absolute path of DIR, resolved against the caller's
+# working directory. Scripts call this before changing directory, so relative
+# arguments keep meaning what the caller meant.
+abs_dir() {
+	if [[ ${2:-} == --create ]]; then mkdir -p -- "$1"; fi
+	(cd -- "$1" && pwd) || die "no such directory: $1"
+}
+
 # Version helpers. Debian file names drop the epoch; the upstream version is
 # what remains before the last '-' (native packages have no revision).
 version_without_epoch() { printf '%s\n' "${1#*:}"; }

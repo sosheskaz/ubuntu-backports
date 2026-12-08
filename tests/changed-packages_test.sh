@@ -173,6 +173,21 @@ test_manifest_accepts_epochs_and_source_package_override() {
 	)
 }
 
+# Regression: build-source.sh once wrote a relative OUTDIR after cd'ing into
+# its work directory, so the next step found no source package.
+test_abs_dir_resolves_against_callers_directory() {
+	new_repo
+	mkdir -p sub
+	(
+		cd sub
+		# shellcheck source=scripts/lib/common.sh
+		. ../scripts/lib/common.sh
+		assert_eq "$scratch/sub/out/source" "$(abs_dir out/source --create)"
+		[[ -d out/source ]]
+		assert_fails "no such directory" abs_dir missing
+	)
+}
+
 # --- Fixtures ----------------------------------------------------------------
 
 new_repo() {

@@ -7,12 +7,12 @@
 # backport version. If packages/PACKAGE.smoke.sh exists, it runs afterwards
 # with PACKAGE, DEBIAN_VERSION, UPSTREAM_VERSION and BACKPORT_VERSION set.
 set -euo pipefail
-cd "$(dirname "$0")/.."
 # shellcheck source=scripts/lib/common.sh
-. scripts/lib/common.sh
+. "$(dirname "$0")/lib/common.sh"
 
 package=${1:?usage: smoke-test.sh PACKAGE DEBS_DIR}
-debsdir=$(cd "${2:?usage: smoke-test.sh PACKAGE DEBS_DIR}" && pwd)
+debsdir=$(abs_dir "${2:?usage: smoke-test.sh PACKAGE DEBS_DIR}")
+cd "$(dirname "$0")/.."
 manifest_load "packages/$package.env"
 
 debs=("$debsdir"/*.deb)
