@@ -6,9 +6,6 @@ Usage: rust_vendor.py COMMAND ARGS...  (run with python3 -I)
   lock-subset UPSTREAM_LOCK VENDORED_LOCK
       Fail unless every package in VENDORED_LOCK is in UPSTREAM_LOCK with the
       same version, source and checksum. Vendoring may only drop packages.
-  dh-clean-hazards VENDOR_DIR
-      Fail if a vendored file has a name dh_clean deletes (the build would
-      then fail cargo's checksum verification).
   msrv VENDOR_DIR ROOT_CARGO_TOML
       Print "<version> <crate>@<version>" for the highest rust-version
       declared by the root crate or a vendored crate with code.
@@ -20,7 +17,6 @@ Usage: rust_vendor.py COMMAND ARGS...  (run with python3 -I)
 TOOLCHAIN is an Ubuntu versioned toolchain such as 1.97, or empty for the
 series' default rustc.
 """
-import fnmatch
 import re
 import sys
 import tomllib
@@ -88,30 +84,6 @@ def vendored_crates(vendor_dir):
             manifest = tomllib.load(f)
         package = manifest.get("package", {})
         yield package.get("name", crate_dir.name), str(package.get("version", "?")), manifest
-
-
-# The default patterns of dh_clean(1), which runs before every package build.
-DH_CLEAN_FILES = ["#*#", "*~", ".*~", "DEADJOE", "*.orig", "*.rej", "*.bak", ".*.orig", ".*.rej", ".SUMS", "TAGS"]
-DH_CLEAN_DIRS = ["autom4te.cache", "__pycache__"]
-
-
-def dh_clean_hazards(vendor_dir):
-    root = Path(vendor_dir)
-    hits = []
-    for path in sorted(root.rglob("*")):
-        name = path.name
-        if path.is_dir():
-            if name in DH_CLEAN_DIRS:
-                hits.append(path)
-        elif any(fnmatch.fnmatchcase(name, p) for p in DH_CLEAN_FILES) or (
-            path.parent.name == ".deps" and name.endswith(".P")
-        ):
-            hits.append(path)
-    if hits:
-        die(
-            "dh_clean would delete these vendored files, and cargo would then reject "
-            "the crates' checksums: " + ", ".join(str(h.relative_to(root)) for h in hits)
-        )
 
 
 def version_key(v):
@@ -207,12 +179,19 @@ def rewrite_rules(rules_path, toolchain):
         die(f"{rules_path}: does not use dh's cargo buildsystem; vendored mode supports only that")
     if "CARGO_VENDOR_DIR" in text or RULES_MARKER in text:
         die(f"{rules_path}: already configures vendoring")
+    if "DH_ALWAYS_EXCLUDE" in text:
+        die(f"{rules_path}: already sets DH_ALWAYS_EXCLUDE; merge rust-vendor/ into it by hand")
     lines = [
         RULES_MARKER,
         f"# Crates come from {VENDOR_DIR}/ (the orig-{VENDOR_DIR} tarball, vendored",
         "# from upstream's Cargo.lock), not from the archive's librust-*-dev packages.",
         f"export CARGO_VENDOR_DIR = {VENDOR_DIR}",
         "export CARGO_NET_OFFLINE = true",
+        # debhelper passes this to every dh command as -X; dh_clean then skips
+        # matching paths. Its default patterns (*.orig, *.rej, *~, ...) would
+        # otherwise delete the Cargo.toml.orig that every crates.io crate ships.
+        "# Keep dh_clean out of the crates: their checksums cover Cargo.toml.orig.",
+        f"export DH_ALWAYS_EXCLUDE = {VENDOR_DIR}/",
         "export UBUNTU_ENABLE_CARGO_AUDITABLE = 1",
     ]
     if toolchain:
@@ -233,7 +212,6 @@ def rewrite_rules(rules_path, toolchain):
 
 COMMANDS = {
     "lock-subset": (lock_subset, 2),
-    "dh-clean-hazards": (dh_clean_hazards, 1),
     "msrv": (msrv, 2),
     "rewrite-control": (rewrite_control, 3),
     "rewrite-rules": (rewrite_rules, 2),

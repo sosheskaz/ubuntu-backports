@@ -57,6 +57,8 @@ EOF
 # from upstream's Cargo.lock), not from the archive's librust-*-dev packages.
 export CARGO_VENDOR_DIR = rust-vendor
 export CARGO_NET_OFFLINE = true
+# Keep dh_clean out of the crates: their checksums cover Cargo.toml.orig.
+export DH_ALWAYS_EXCLUDE = rust-vendor/
 export UBUNTU_ENABLE_CARGO_AUDITABLE = 1
 # Compile with rustc-1.97: dh-cargo's cargo runs the first rustc on PATH.
 export PATH := /usr/lib/rust-1.97/bin:$(PATH)
@@ -156,15 +158,6 @@ test_changed_checksum_for_a_locked_crate_fails() {
 	assert_fails 'checksum changed: clap@4.6.7' helper lock-subset upstream.lock tampered.lock
 }
 
-test_files_dh_clean_would_delete_fail_the_vendoring() {
-	new_scratch
-	write_crate vendor/clap 4.6.7 1.85
-	helper dh-clean-hazards vendor
-	touch vendor/clap/src/lib.rs.orig
-
-	assert_fails 'clap/src/lib.rs.orig' helper dh-clean-hazards vendor
-}
-
 test_only_debcargo_packages_are_rewritten() {
 	new_scratch
 	write_debcargo_control control
@@ -179,6 +172,9 @@ test_only_debcargo_packages_are_rewritten() {
 	write_debcargo_rules rules
 	helper rewrite-rules rules 1.97
 	assert_fails 'already configures vendoring' helper rewrite-rules rules 1.97
+	# Ours would be overridden or would override Debian's: needs a person.
+	printf '#!/usr/bin/make -f\nexport DH_ALWAYS_EXCLUDE = CVS\n%%:\n\tdh $@ --buildsystem cargo\n' >rules
+	assert_fails 'already sets DH_ALWAYS_EXCLUDE' helper rewrite-rules rules 1.97
 }
 
 # --- Fixtures ----------------------------------------------------------------
