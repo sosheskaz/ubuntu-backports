@@ -178,6 +178,7 @@ jobs:
         run: scripts/sign-source.sh out/source
 
       - name: Upload to ppa:${{ vars.LP_USER }}/${{ vars.PPA_NAME }}
+        id: dput
         if: steps.published.outputs.published == 'false'
         run: dput "ppa:$LP_USER/$PPA_NAME" out/source/*_source.changes
 
@@ -189,8 +190,11 @@ jobs:
       # dput succeeds once the files are transferred; Launchpad accepts or
       # rejects the upload asynchronously. Fail here unless it was accepted.
       # Launchpad API errors are retried within the same 30 minutes.
+      # Runs whenever dput ran, even if dput or the key cleanup failed: files
+      # may have reached Launchpad, and the slot must stay held until it
+      # answers (the job still fails if dput did).
       - name: Wait for Launchpad to accept the upload
-        if: steps.published.outputs.published == 'false'
+        if: ${{ !cancelled() && (steps.dput.outcome == 'success' || steps.dput.outcome == 'failure') }}
         run: scripts/ppa-published.sh "$PACKAGE" "$SERIES" --wait 1800
 
       - name: Skip
