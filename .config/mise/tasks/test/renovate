@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+#MISE description="Check that Renovate tracks every package manifest (network: Debian archive)"
+set -euo pipefail
+exec mise exec node npm:renovate -- scripts/check-renovate-extraction.sh "$@"

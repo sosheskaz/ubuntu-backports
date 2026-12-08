@@ -95,9 +95,9 @@ carrying patches, which this repository doesn't do yet.
 
 | Piece | What it does |
 |---|---|
-| [`.github/renovate.json5`](.github/renovate.json5) | Tracks each manifest with the `deb` datasource and opens one PR per package. |
+| [`.github/renovate.json5`](.github/renovate.json5) | Tracks each manifest with the `deb` datasource and opens one PR per package. On PRs, `renovate.yml` checks that the PR's own config tracks every manifest. |
 | [`build.yml`](.github/workflows/build.yml) | On every PR and push: plans the changed packages, then in an `ubuntu:<series>` container on amd64 and arm64 fetches the Debian source, runs `backportpackage` unsigned, builds binaries and smoke-tests them. It also rehearses signing and `dput` with a throwaway key. It uses no secrets. `build-result` is the single required check. |
-| [`upload.yml`](.github/workflows/upload.yml) | On merge to `main` (or manually, for one package): skips versions the PPA already has, builds the source package without the key, then signs it and runs `dput` in the `launchpad` environment. |
+| [`upload.yml`](.github/workflows/upload.yml) | On merge to `main` (or manually, for one package): skips versions the PPA already has, builds the source package without the key, then signs it, runs `dput` in the `launchpad` environment, and waits (up to 30 minutes) for Launchpad to accept the upload, since Launchpad accepts or rejects uploads after the transfer. |
 | [`scripts/`](scripts) | The steps above, runnable on their own in an `ubuntu:<series>` container. |
 
 The Debian source is fetched with `apt-get source` from a `deb-src`-only
@@ -159,7 +159,11 @@ mise run lint:shell     # shellcheck
 mise run lint:actions   # actionlint + zizmor
 mise run lint:renovate  # renovate-config-validator
 mise run test:scripts   # build-matrix planner and manifest parser
+mise run test:renovate  # Renovate tracks every manifest (uses the network)
 ```
+
+`test:renovate` reads the git file list, so commit a new manifest before
+running it locally.
 
 To build a package locally the way CI does (requires Docker):
 

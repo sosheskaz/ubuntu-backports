@@ -47,6 +47,14 @@ jobs:
           MISE_AUTO_INSTALL: 'false'
         run: mise run lint:renovate
 
+      # Uses only this checkout's config. The dry run below merges it with the
+      # default branch's config, which can hide a broken manifest matcher.
+      - name: Check that Renovate tracks every package manifest
+        if: github.event_name == 'pull_request'
+        env:
+          MISE_AUTO_INSTALL: 'false'
+        run: mise run test:renovate
+
       # Token scoped to what renovate needs (workflows:write covers
       # digest-pinning updates to .github/workflows) instead of inheriting the
       # App installation's blanket permissions. Only minted for real runs;
