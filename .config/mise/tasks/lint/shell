@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+#MISE description="Lint shell scripts with shellcheck"
+set -euo pipefail
+if (($# == 0)); then
+	mapfile -t files < <(git ls-files --cached --others --exclude-standard -- 'scripts/*.sh' 'scripts/lib/*.sh' 'tests/*.sh' 'packages/*.sh' '.config/mise/tasks/*/*')
+	set -- "${files[@]}"
+fi
+exec mise exec aqua:koalaman/shellcheck -- shellcheck --external-sources --source-path=SCRIPTDIR "$@"

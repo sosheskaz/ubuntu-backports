@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+#MISE description="Test the build-matrix planner and manifest parser"
+set -euo pipefail
+for t in tests/*_test.sh; do
+	"$t"
+done

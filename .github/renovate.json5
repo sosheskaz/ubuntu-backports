@@ -1,0 +1,78 @@
+{
+  $schema: 'https://docs.renovatebot.com/renovate-schema.json',
+  extends: [
+    'config:recommended',
+    ':semanticCommitTypeAll(deps)',
+  ],
+  semanticCommits: 'enabled',
+  semanticCommitType: 'deps',
+  gitAuthor: 'sosheskaz-renovate2[bot] <287589843+sosheskaz-renovate2[bot]@users.noreply.github.com>',
+  schedule: [
+    'at any time',
+  ],
+  prHourlyLimit: 0,
+  customManagers: [
+    {
+      // One manifest per package: packages/<name>.env. See README "Adding a package".
+      customType: 'regex',
+      managerFilePatterns: [
+        '/^packages/[^/]+\\.env$/',
+      ],
+      matchStrings: [
+        '#\\s*renovate:\\s*suite=(?<suite>\\S+)\\s+depName=(?<depName>\\S+)\\s*\\n\\s*DEBIAN_VERSION=(?<currentValue>\\S+)',
+      ],
+      datasourceTemplate: 'deb',
+      registryUrlTemplate: 'https://deb.debian.org/debian?suite={{suite}}&components=main&binaryArch=amd64',
+      versioningTemplate: 'deb',
+      // The deb datasource reads binary indexes, so a binNMU (3.5.3-1+b1)
+      // looks like a new version. Its source is unchanged; map it back so it
+      // is not proposed as a source version that doesn't exist.
+      extractVersionTemplate: '^(?<version>.+?)(?:\\+b\\d+)?$',
+    },
+  ],
+  packageRules: [
+    {
+      matchUpdateTypes: [
+        'patch',
+        'minor',
+      ],
+      minimumReleaseAge: '7 days',
+    },
+    {
+      matchUpdateTypes: [
+        'major',
+      ],
+      minimumReleaseAge: '14 days',
+    },
+    {
+      // The deb datasource publishes no release timestamps, and Renovate 42+
+      // holds such updates forever under minimumReleaseAge. Migration to
+      // Debian testing (the default suite) is the soak period instead.
+      description: 'Debian backports: one reviewed PR per package; merging uploads to the PPA.',
+      matchDatasources: [
+        'deb',
+      ],
+      minimumReleaseAge: null,
+      semanticCommitScope: 'backport',
+      automerge: false,
+    },
+    {
+      matchManagers: [
+        'github-actions',
+      ],
+      semanticCommitScope: 'actions',
+      semanticCommitType: 'ci',
+      pinDigests: true,
+      versioning: 'semver',
+      automerge: false,
+    },
+    {
+      matchManagers: [
+        'mise',
+      ],
+      semanticCommitScope: 'mise',
+      semanticCommitType: 'ci',
+      automerge: false,
+    },
+  ],
+}

@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+#MISE description="Lint GitHub Actions workflows with actionlint and zizmor"
+set -euo pipefail
+# actionlint runs shellcheck on run: blocks, so both must be on PATH.
+mise exec aqua:rhysd/actionlint aqua:koalaman/shellcheck -- actionlint "$@"
+exec mise exec aqua:zizmorcore/zizmor -- zizmor .github/workflows
