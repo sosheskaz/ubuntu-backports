@@ -1,0 +1,5 @@
+# Local package builds (see README "Development")
+out/
+
+# Per-task git worktrees
+.worktrees/
