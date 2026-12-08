@@ -1,0 +1,185 @@
+name: Build
+
+# Builds every changed package as an unsigned source package plus test
+# binaries, on amd64 and arm64, then rehearses the upload with a throwaway
+# key. Uses no secrets, so it is safe for pull requests from forks.
+
+on:
+  pull_request: {}
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      package:
+        description: Package to build (empty builds all)
+        required: false
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  lint:
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install_args: aqua:koalaman/shellcheck aqua:rhysd/actionlint aqua:zizmorcore/zizmor
+          cache: false
+
+      - name: Lint and test scripts
+        env:
+          GH_TOKEN: ${{ github.token }} # zizmor's online audits
+          MISE_AUTO_INSTALL: 'false'
+        run: |
+          for tool in shellcheck actionlint zizmor; do mise which "$tool" >/dev/null; done
+          mise run lint:shell
+          mise run lint:actions
+          mise run test:scripts
+
+  plan:
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      count: ${{ steps.plan.outputs.count }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the planner diffs against the merge base
+
+      - name: Plan changed packages
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          INPUT_PACKAGE: ${{ inputs.package }}
+        run: |
+          # A pipeline change rebuilds every package so it is tested before
+          # upload.yml relies on it.
+          pipeline=(--rebuild-all-on scripts/ --rebuild-all-on .github/workflows/build.yml)
+          case $EVENT in
+            pull_request) args=(--base "$PR_BASE" "${pipeline[@]}") ;;
+            push) args=(--base "$PUSH_BEFORE" "${pipeline[@]}") ;;
+            *) if [[ -n $INPUT_PACKAGE ]]; then args=(--package "$INPUT_PACKAGE"); else args=(--all); fi ;;
+          esac
+          matrix=$(scripts/changed-packages.sh "${args[@]}")
+          count=$(jq '.include | length' <<<"$matrix")
+          echo "matrix=$matrix" >>"$GITHUB_OUTPUT"
+          echo "count=$count" >>"$GITHUB_OUTPUT"
+          jq . <<<"$matrix"
+          if ((count == 0)); then echo "::notice::No package changes; nothing to build."; fi
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.count != '0'
+    name: ${{ matrix.target.package }} / ${{ matrix.target.series }} / ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.plan.outputs.matrix).include }}
+        arch: [amd64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
+    container: ubuntu:${{ matrix.target.series }}
+    permissions:
+      contents: read
+    env:
+      PACKAGE: ${{ matrix.target.package }}
+      SERIES: ${{ matrix.target.series }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install build tools
+        run: scripts/setup-builder.sh build
+
+      - name: Build source package
+        env:
+          DEBFULLNAME: ${{ vars.DEBFULLNAME }}
+          DEBEMAIL: ${{ vars.DEBEMAIL }}
+        run: scripts/build-source.sh "$PACKAGE" "$SERIES" out/source
+
+      - name: Build binary packages
+        run: scripts/build-binary.sh out/source out/debs
+
+      - name: Smoke test
+        run: scripts/smoke-test.sh "$PACKAGE" out/debs
+
+      - name: Upload source package for review
+        if: matrix.arch == 'amd64'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: source-${{ matrix.target.package }}-${{ matrix.target.series }}
+          path: out/source/
+          if-no-files-found: error
+          overwrite: true # a full re-run keeps the run ID
+
+  # Runs the upload job's steps the way upload.yml runs them (bare runner, as
+  # the runner user, upload tool set, artifact handoff) with a throwaway key
+  # instead of the real one.
+  rehearse-upload:
+    needs: [plan, build]
+    if: needs.plan.outputs.count != '0'
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install upload tools
+        run: scripts/setup-builder.sh upload
+
+      - name: Fetch source packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: source-*
+          path: out
+
+      # download-artifact extracts a single matching artifact straight into
+      # out/, but several into out/<artifact>/, so locate the packages instead
+      # of assuming a layout.
+      - name: Rehearse signing and upload (throwaway key)
+        run: |
+          mapfile -t changes < <(find out -name '*_source.changes' | sort)
+          if ((${#changes[@]} == 0)); then
+            echo "::error::no source packages were downloaded"
+            exit 1
+          fi
+          for c in "${changes[@]}"; do
+            scripts/rehearse-upload.sh "$(dirname "$c")"
+          done
+
+  # Single required check: succeeds when every job passed or was skipped
+  # because nothing needed building.
+  build-result:
+    if: always()
+    needs: [lint, plan, build, rehearse-upload]
+    runs-on: ubuntu-26.04
+    permissions: {}
+    steps:
+      - name: Check job results
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$RESULTS"
+          jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<<"$RESULTS" >/dev/null

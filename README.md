@@ -1,4 +1,174 @@
 # ubuntu-backports
 
 Automated backports of selected packages from Debian to Ubuntu, published
-through one Launchpad PPA. Setup is in progress; see the open pull request.
+through one Launchpad PPA: [`ppa:sosheskaz/backports`](https://launchpad.net/~sosheskaz/+archive/ubuntu/backports).
+
+When Debian publishes a new version of a tracked package, Renovate opens a pull
+request. CI builds the backport and smoke-tests it on amd64 and arm64.
+Merging the pull request signs the source package and uploads it to
+Launchpad, which builds and publishes the binaries.
+
+| Package | Debian suite | Ubuntu series | Why |
+|---|---|---|---|
+| [htop](packages/htop.env) | `forky` (testing) | `resolute` (26.04) | 3.5.x adds the `CONTAINER` column, the `DiskIORate` meter and `show_cpu_smt_labels` |
+
+## Using the PPA
+
+The PPA carries every package in this repository. **Pin it below the Ubuntu
+archive and opt in per package**, or adding it offers all of its packages as
+upgrades. Install the pins *before* adding the PPA:
+
+```text
+# /etc/apt/preferences.d/sosheskaz-backports
+Package: *
+Pin: release o=LP-PPA-sosheskaz-backports
+Pin-Priority: 100
+
+Package: htop
+Pin: release o=LP-PPA-sosheskaz-backports
+Pin-Priority: 500
+```
+
+Then add the source, either with `sudo add-apt-repository ppa:sosheskaz/backports`
+(which writes a deb822 source with the key embedded) or by hand:
+
+```sh
+fpr=$(curl -fsS https://api.launchpad.net/devel/~sosheskaz/+archive/ubuntu/backports | jq -r .signing_key_fingerprint)
+curl -fsS "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x$fpr" |
+  sudo gpg --dearmor -o /etc/apt/keyrings/sosheskaz-backports.gpg
+gpg --show-keys /etc/apt/keyrings/sosheskaz-backports.gpg # must show $fpr
+sudo tee /etc/apt/sources.list.d/sosheskaz-backports.sources <<EOF
+Types: deb
+URIs: https://ppa.launchpadcontent.net/sosheskaz/backports/ubuntu
+Suites: $(. /etc/os-release && echo "$VERSION_CODENAME")
+Components: main
+Signed-By: /etc/apt/keyrings/sosheskaz-backports.gpg
+EOF
+sudo apt update
+```
+
+Check the result: `apt-cache policy htop` shows the PPA's version as the
+candidate, and `apt-cache policy <any other package>` keeps the archive
+candidate. The `o=` origin comes from the PPA's `Release` file;
+`apt-cache policy` prints it, so confirm it there if a pin doesn't take effect.
+
+### Versions
+
+Backports are versioned `<debian version>~bpo<series version>.1~ppa1`, for
+example `3.5.3-1~bpo26.04.1~ppa1`. This sorts above the series' own version
+(`3.4.1-5build2`), and below an official Ubuntu backport of the same Debian
+version, so an official backport replaces ours when one appears.
+
+## Adding a package
+
+Add one file, `packages/<name>.env`:
+
+```sh
+# renovate: suite=forky depName=<binary package name>
+DEBIAN_VERSION=<version currently in that suite>
+SOURCE=debian-backport
+SERIES="resolute"
+```
+
+- The `# renovate:` comment must be immediately followed by the
+  `DEBIAN_VERSION=` line, unquoted; Renovate tracks the version from that pair.
+- `depName` is a **binary** package name from the suite's `Packages` index
+  (that's what Renovate reads). If the **source** package name differs, add
+  `SOURCE_PACKAGE=<source name>`.
+- `suite` is normally `forky` (testing): a package only reaches testing after
+  it has spent days in unstable without release-critical bugs, which is the
+  soak period. Use `sid` if testing lags too far behind.
+- `SERIES` lists the Ubuntu series to build for, separated by spaces.
+- Optionally add an executable `packages/<name>.smoke.sh`. It runs after the
+  built packages install, with `PACKAGE`, `DEBIAN_VERSION`,
+  `UPSTREAM_VERSION` and `BACKPORT_VERSION` in its environment. Without one,
+  the check is that every package installs at the backport version.
+
+Open a pull request. CI builds and smoke-tests the new package, and merging
+uploads it. Nothing else needs to change.
+
+Only Debian's packaging is used, unmodified. If a package doesn't build on the
+target series, the pull request fails; fixing it needs a decision about
+carrying patches, which this repository doesn't do yet.
+
+## How it works
+
+| Piece | What it does |
+|---|---|
+| [`.github/renovate.json5`](.github/renovate.json5) | Tracks each manifest with the `deb` datasource and opens one PR per package. On PRs, `renovate.yml` checks that the PR's own config tracks every manifest. |
+| [`build.yml`](.github/workflows/build.yml) | On every PR and push: plans the changed packages, then in an `ubuntu:<series>` container on amd64 and arm64 fetches the Debian source, runs `backportpackage` unsigned, builds binaries and smoke-tests them. It also rehearses signing and `dput` with a throwaway key. It uses no secrets. `build-result` is the single required check. |
+| [`upload.yml`](.github/workflows/upload.yml) | On merge to `main` (or manually, for one package): skips versions the PPA already has, builds the source package without the key, then signs it, runs `dput` in the `launchpad` environment, and waits (up to 30 minutes) for Launchpad to accept the upload, since Launchpad accepts or rejects uploads after the transfer. |
+| [`scripts/`](scripts) | The steps above, runnable on their own in an `ubuntu:<series>` container. |
+
+The Debian source is fetched with `apt-get source` from a `deb-src`-only
+entry signed by `debian-archive-keyring`. That way the suite's signature,
+the index and every file hash are verified before `backportpackage` sees the
+source. A change to `scripts/` or `build.yml` rebuilds every package, so
+pipeline changes are tested before an upload relies on them.
+
+## Launchpad setup
+
+These steps involve the signing key, so the repository owner does them by
+hand. Until they are done, `upload.yml` fails with a message naming what is
+missing.
+
+1. **Create the PPA** `backports` on Launchpad and **enable arm64** in its
+   architecture settings ("Change details" → processors).
+2. **Create a dedicated signing key** (used for nothing else) and publish it:
+
+   ```sh
+   gpg --quick-generate-key 'ubuntu-backports uploads <you@example.com>' rsa4096 sign 2y
+   gpg --list-secret-keys 'ubuntu-backports uploads'   # note the 40-digit fingerprint
+   gpg --keyserver keyserver.ubuntu.com --send-keys <FINGERPRINT>
+   ```
+
+   Then [import the fingerprint on Launchpad](https://launchpad.net/~/+editpgpkeys)
+   and complete its confirmation (see
+   [Launchpad's guide](https://help.launchpad.net/YourAccount/ImportingYourPGPKey)).
+3. **Give the key to CI.** Store it in the `launchpad` environment (whose
+   deployments are limited to `main`) without writing it to disk:
+
+   ```sh
+   gpg --armor --export-secret-keys <FINGERPRINT> | gh secret set LP_SIGNING_KEY --env launchpad
+   gh secret set LP_SIGNING_KEY_PASSPHRASE --env launchpad   # only if the key has one
+   gh variable set SIGNING_KEY_ID --env launchpad --body <FINGERPRINT>
+   ```
+
+4. **Set repository variables:**
+
+   | Variable | Value |
+   |---|---|
+   | `LP_USER` | `sosheskaz` |
+   | `PPA_NAME` | `backports` |
+   | `DEBFULLNAME`, `DEBEMAIL` | Author of the backport changelog entries; published in the PPA's changelogs. |
+
+### Renovate
+
+Renovate runs from [`renovate.yml`](.github/workflows/renovate.yml) as a GitHub
+App. Install the App on this repository and set the `RENOVATE_APP_ID` variable
+and the `RENOVATE_APP_PRIVATE_KEY` secret. On pull requests that touch its
+config or a manifest, it does a dry run.
+
+## Development
+
+Tools are pinned in [`.config/mise.toml`](.config/mise.toml):
+
+```sh
+mise run check          # everything below
+mise run lint:shell     # shellcheck
+mise run lint:actions   # actionlint + zizmor
+mise run lint:renovate  # renovate-config-validator
+mise run test:scripts   # build-matrix planner, manifest parser, PPA lookup
+mise run test:renovate  # Renovate tracks every manifest (uses the network)
+```
+
+`test:renovate` reads the git file list, so commit a new manifest before
+running it locally.
+
+To build a package locally the way CI does (requires Docker):
+
+```sh
+docker run --rm -v "$PWD:/src" -w /src ubuntu:resolute sh -c \
+  'scripts/setup-builder.sh build && scripts/build-source.sh htop resolute out/source &&
+   scripts/build-binary.sh out/source out/debs && scripts/smoke-test.sh htop out/debs'
+```

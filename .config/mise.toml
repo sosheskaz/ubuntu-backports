@@ -1,0 +1,28 @@
+min_version = "2026.3.11"
+
+[settings.task]
+run_auto_install = false
+
+[tools]
+# Quality checks
+"aqua:koalaman/shellcheck" = "0.12.0"
+"aqua:rhysd/actionlint" = "1.7.12"
+"aqua:zizmorcore/zizmor" = "1.33.1"
+
+# Renovate config validation
+node = "24.22.3"
+# libzip 3.2.2 lacks the provenance attestation present on 3.2.0 (same
+# reviewed exclusion as sosheskaz/healthchecksio-cli).
+"npm:renovate" = { version = "45.17.1", allow_builds = ["re2"], trust_policy_excludes = ["@yarnpkg/libzip@3.2.2"] }
+
+[tasks.lint]
+description = "Run all linters"
+depends = ["lint:*"]
+
+[tasks.test]
+description = "Run all tests"
+depends = ["test:*"]
+
+[tasks.check]
+description = "Run linters and tests"
+depends = ["lint", "test"]
