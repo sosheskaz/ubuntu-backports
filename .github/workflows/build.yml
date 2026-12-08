@@ -129,6 +129,7 @@ jobs:
           name: source-${{ matrix.target.package }}-${{ matrix.target.series }}
           path: out/source/
           if-no-files-found: error
+          overwrite: true # a full re-run keeps the run ID
 
   # Runs the upload job's steps the way upload.yml runs them (bare runner, as
   # the runner user, upload tool set, artifact handoff) with a throwaway key
