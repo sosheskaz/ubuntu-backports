@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Exercise the upload path without real credentials: sign DIR's source
 # package with a throwaway passphrase-protected key through the same scripts
-# upload.yml uses, then run dput in simulate mode.
+# upload.yml uses, then run dput-ng at simulation level 2. That runs its
+# pre-upload checks (signature, release pocket) and logs in to Launchpad's
+# FTP upload server anonymously, but transfers no files.
 # Usage: rehearse-upload.sh DIR
 set -euo pipefail
 # shellcheck source=scripts/lib/common.sh
@@ -28,5 +30,5 @@ export GNUPGHOME
 trap scripts/cleanup-signing-key.sh EXIT
 
 SIGNING_KEY_ID=$fingerprint scripts/sign-source.sh "$rehearsal"
-dput --simulate ppa:rehearsal/rehearsal "$rehearsal"/*_source.changes
+dput --simulate --simulate ppa:rehearsal/rehearsal "$rehearsal"/*_source.changes
 log "upload rehearsal passed (signed with throwaway key $fingerprint)"

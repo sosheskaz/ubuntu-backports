@@ -20,5 +20,8 @@ esac
 
 sudo=()
 ((EUID == 0)) || sudo=(sudo)
-"${sudo[@]}" env DEBIAN_FRONTEND=noninteractive apt-get update --error-on=any
+# No --error-on=any here: hosted runners carry third-party apt sources whose
+# transient failures don't matter. build-source.sh applies it to the update
+# that authenticates the Debian source.
+"${sudo[@]}" env DEBIAN_FRONTEND=noninteractive apt-get update
 "${sudo[@]}" env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${pkgs[@]}"
