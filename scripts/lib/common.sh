@@ -224,7 +224,10 @@ readonly LP_TRANSIENT=75
 lp_get() {
 	local body status
 	body=$(mktemp)
+	# Anonymous API answers are cached in front of Launchpad; without no-cache
+	# a poll can get the answer from before an upload for many minutes.
 	if ! status=$(curl --silent --show-error --connect-timeout 10 --max-time 30 \
+		--header 'Cache-Control: no-cache' \
 		--output "$body" --write-out '%{http_code}' --get "$@"); then
 		log "Launchpad API request failed (network error or timeout)"
 		rm -f -- "$body"
@@ -423,6 +426,37 @@ collect_source_package() {
 	ls -l "$outdir" >&2
 }
 
+# ppa_file_sha256 LP_USER PPA FILE: the sha256 Launchpad records for FILE
+# (SOURCE_UPSTREAM.orig*), read from the API, which has it as soon as the
+# upload is accepted, without downloading the file. Prints nothing
+# if no publication of that upstream version has FILE; returns lp_get's status
+# if Launchpad cannot be asked.
+ppa_file_sha256() {
+	local lp_user=$1 ppa=$2 file=$3 source upstream json links link files sha
+	source=${file%%_*}
+	upstream=${file#*_}
+	upstream=${upstream%%.orig*}
+	json=$(lp_get "$LP_API/~$lp_user/+archive/ubuntu/$ppa" \
+		--data-urlencode ws.op=getPublishedSources \
+		--data-urlencode "source_name=$source" \
+		--data-urlencode exact_match=true) || return $?
+	# Only a publication of this upstream version can hold the file.
+	links=$(jq -r --arg u "$upstream" '.entries[]
+		| select(.source_package_version | sub("^[0-9]+:"; "") | startswith($u + "-"))
+		| .self_link' <<<"$json") || return "$LP_TRANSIENT"
+	for link in $links; do
+		files=$(lp_get "$link" --data-urlencode ws.op=sourceFileUrls \
+			--data-urlencode include_meta=true) || return $?
+		sha=$(jq -r --arg f "$file" \
+			'first(.[] | select(.url | endswith("/" + $f)) | .sha256) // empty' <<<"$files") ||
+			return "$LP_TRANSIENT"
+		if [[ -n $sha ]]; then
+			printf '%s\n' "$sha"
+			return 0
+		fi
+	done
+}
+
 # reuse_published_orig LP_USER PPA TARBALL TREE
 # TARBALL is an orig component tarball generated here, holding the directory
 # TREE (e.g. rust-vendor). Launchpad accepts a file name once per archive and
@@ -432,22 +466,38 @@ collect_source_package() {
 # the same files, and fail now when they don't, rather than at upload.
 reuse_published_orig() {
 	local lp_user=$1 ppa=$2 tarball=$3 tree=$4 name url published status extracted here there
+	local recorded rc=0
 	name=$(basename "$tarball")
+	# The vendor tarball is deterministic, so the usual case (a rebuild of what
+	# the PPA has) is settled by checksum, without needing Launchpad's file
+	# server, which can fail for a while.
+	recorded=$(ppa_file_sha256 "$lp_user" "$ppa" "$name") || rc=$?
+	if ((rc)); then
+		log "could not read $name's checksum from Launchpad; comparing contents instead"
+		recorded=''
+	elif [[ -n $recorded && $recorded == "$(sha256sum -- "$tarball" | cut -d' ' -f1)" ]]; then
+		log "ppa:$lp_user/$ppa already has $name with the same bytes"
+		return 0
+	fi
 	url="https://launchpad.net/~$lp_user/+archive/ubuntu/$ppa/+files/$name"
 	published=$(mktemp)
 	# +files/ redirects to the librarian for a file the archive has, else 404.
 	if ! status=$(curl --silent --show-error --location --connect-timeout 10 --max-time 600 \
-		--retry 3 --output "$published" --write-out '%{http_code}' "$url"); then
+		--retry 3 --header 'Cache-Control: no-cache' \
+		--output "$published" --write-out '%{http_code}' "$url"); then
 		die "could not check ppa:$lp_user/$ppa for $name"
 	fi
 	case $status in
 	404)
 		rm -f -- "$published"
+		if [[ -n $recorded ]]; then
+			die "Launchpad has $name with other bytes but did not serve it (HTTP 404), so its contents cannot be compared; run again later"
+		fi
 		log "ppa:$lp_user/$ppa has no $name yet; using the one built here"
 		return 0
 		;;
 	200) ;;
-	*) die "checking ppa:$lp_user/$ppa for $name: HTTP $status" ;;
+	*) die "checking ppa:$lp_user/$ppa for $name: HTTP $status${recorded:+ (Launchpad has it with other bytes, so it must be compared; run again later)}" ;;
 	esac
 	extracted=$(mktemp -d)
 	tar -xf "$published" -C "$extracted"
