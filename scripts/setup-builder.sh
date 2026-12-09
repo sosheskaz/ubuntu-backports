@@ -1,9 +1,16 @@
 #!/usr/bin/env bash
 # Install tooling with apt.
-# Usage: setup-builder.sh build|upload
+# Usage: setup-builder.sh build|upload [--cache-key]
 #   build:  in a disposable ubuntu:<series> container, as root.
 #   upload: on the GitHub-hosted runner (via sudo), so the signing key is only
 #           ever handled by GitHub's runner image, not a pulled container.
+#
+# APT_CACHE_DIR, when set, keeps the downloaded packages there, where
+# build.yml caches them between runs; the default archives directory won't do,
+# because the ubuntu image's docker-clean empties it after every install.
+# upload.yml must not set it: its job holds the signing key, so it installs
+# only what it downloads itself. --cache-key prints that cache's key (and the
+# prefix of older keys to start from) for $GITHUB_OUTPUT, and installs nothing.
 set -euo pipefail
 
 common=(ca-certificates curl jq)
@@ -18,10 +25,31 @@ upload) pkgs=("${common[@]}" devscripts gnupg dput-ng) ;;
 *) echo "unknown profile: $1" >&2 && exit 2 ;;
 esac
 
+if [[ ${2:-} == --cache-key ]]; then
+	# The key changes weekly so updated packages get saved; a restored older
+	# cache still saves most of the download.
+	codename=$(sed -n 's/^VERSION_CODENAME=//p' /etc/os-release)
+	prefix="apt-$codename-$(dpkg --print-architecture)-$1-$(printf '%s\n' "${pkgs[@]}" | sha256sum | cut -c1-12)-"
+	printf 'prefix=%s\nkey=%s%s\n' "$prefix" "$prefix" "$(date -u +%G-%V)"
+	exit 0
+fi
+[[ $# -eq 1 ]] || { echo "usage: setup-builder.sh build|upload [--cache-key]" >&2 && exit 2; }
+
+apt_opts=()
+if [[ -n ${APT_CACHE_DIR:-} ]]; then
+	mkdir -p "$APT_CACHE_DIR/partial"
+	apt_opts=(-o "Dir::Cache::Archives=$(cd "$APT_CACHE_DIR" && pwd)/")
+fi
+
 sudo=()
 ((EUID == 0)) || sudo=(sudo)
 # No --error-on=any here: hosted runners carry third-party apt sources whose
 # transient failures don't matter. build-source.sh applies it to the update
 # that authenticates the Debian source.
 "${sudo[@]}" env DEBIAN_FRONTEND=noninteractive apt-get update
-"${sudo[@]}" env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${pkgs[@]}"
+"${sudo[@]}" env DEBIAN_FRONTEND=noninteractive apt-get install "${apt_opts[@]}" -y --no-install-recommends "${pkgs[@]}"
+if ((${#apt_opts[@]})); then
+	# Drop packages the archive no longer has, so the cache doesn't grow with
+	# every update.
+	"${sudo[@]}" apt-get "${apt_opts[@]}" autoclean
+fi
