@@ -203,7 +203,8 @@ new_ppa() {
 }
 
 # respond ENDPOINT RESPONSE...: the fake answers the Nth request to ENDPOINT
-# (series or ppa) with the Nth RESPONSE, then repeats the last one.
+# (series or ppa) with the Nth RESPONSE, then repeats the last one; a request
+# without Cache-Control: no-cache gets the first, as from the API's cache.
 # A RESPONSE is "http STATUS BODY" or "exit CURL_EXIT_CODE".
 respond() {
 	local endpoint=$1
@@ -216,10 +217,11 @@ calls() { grep -cx "$1" fake/calls || true; }
 write_fake_curl() {
 	cat >bin/curl <<'EOF'
 #!/usr/bin/env bash
-out=/dev/stdout url='' fail=false
+out=/dev/stdout url='' fail=false fresh=false
 while (($#)); do
 	case $1 in
 	--output) out=$2 && shift ;;
+	--header) [[ $2 == 'Cache-Control: no-cache' ]] && fresh=true; shift ;;
 	--fail) fail=true ;;
 	--write-out | --connect-timeout | --max-time | --data-urlencode) shift ;;
 	-*) ;;
@@ -234,6 +236,8 @@ case $url in
 esac
 echo "$endpoint" >>"$FAKE_DIR/calls"
 n=$(grep -cx "$endpoint" "$FAKE_DIR/calls")
+# Like the cache in front of the API: without no-cache, the first answer again.
+[[ $fresh == true ]] || n=1
 response=$(sed -n "${n}p" "$FAKE_DIR/$endpoint")
 [[ -n $response ]] || response=$(tail -n 1 "$FAKE_DIR/$endpoint")
 read -r kind code body <<<"$response"
