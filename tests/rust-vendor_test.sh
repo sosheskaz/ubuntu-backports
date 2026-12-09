@@ -224,6 +224,38 @@ test_crate_without_a_licence_expression_fails() {
 	assert_fails 'c@1.0.0: no SPDX license expression' helper licenses vendor
 }
 
+test_control_comments_between_continuation_lines_are_read_as_dpkg_does() {
+	new_scratch
+	# Policy 5.2: comment lines may appear even between continuation lines.
+	cat >control <<'EOF'
+# Maintained by hand
+Source: rust-foo
+Build-Depends: debhelper-compat (= 13),
+# librust-old-dev,
+ librust-clap-4+default-dev (>= 4.6),
+ dh-sequence-cargo
+# about the next field
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+EOF
+	helper rewrite-control control '' 'clap@4.6.7'
+
+	assert_eq "$(
+		cat <<'EOF'
+# Maintained by hand
+Source: rust-foo
+Build-Depends:
+ debhelper-compat (= 13),
+ dh-sequence-cargo,
+ cargo-auditable
+# about the next field
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+XS-Vendored-Sources-Rust: clap@4.6.7
+EOF
+	)" "$(cat control)"
+}
+
 test_only_debcargo_packages_are_rewritten() {
 	new_scratch
 	write_debcargo_control control

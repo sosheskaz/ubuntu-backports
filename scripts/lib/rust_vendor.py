@@ -232,7 +232,9 @@ def msrv(vendor_dir, root_manifest_path):
 
 
 def split_relations(value):
-    return [r.strip() for r in value.replace("\n", " ").split(",") if r.strip()]
+    # Comment lines may sit between a field's continuation lines; dpkg ignores them.
+    lines = [line for line in value.split("\n") if not line.startswith("#")]
+    return [r.strip() for r in " ".join(lines).split(",") if r.strip()]
 
 
 def relation_names(relation):
@@ -252,21 +254,32 @@ def rewrite_control(control_path, toolchain, vendored_sources):
     """Edit the source paragraph only; binary paragraphs stay as Debian wrote them."""
     text = Path(control_path).read_text(encoding="utf-8")
     source, sep, rest = text.partition("\n\n")
-    if not source.startswith("Source:"):
+    lines = source.split("\n")
+    first = next((line for line in lines if not line.startswith("#")), "")
+    if not first.startswith("Source:"):
         die(f"{control_path}: the first paragraph is not the source paragraph")
 
-    # Fields as (name, raw value) in order; continuation lines stay in the value.
-    fields = []
-    for line in source.split("\n"):
-        if line.startswith((" ", "\t")) and fields:
-            fields[-1][1] += "\n" + line
-        elif line.startswith("#"):
-            fields.append([line, None])  # a comment, kept verbatim
-        elif ":" in line:
-            name, value = line.split(":", 1)
-            fields.append([name, value])
-        elif line.strip():
-            die(f"{control_path}: cannot parse source paragraph line: {line}")
+    # Fields as (name, raw value) in order; continuation lines stay in the
+    # value, and so do comment lines between them (Policy 5.2 allows those).
+    # A comment line's place depends on the next line, so it waits.
+    fields, comments = [], []
+    for line in lines:
+        if line.startswith("#"):
+            comments.append(line)
+        elif line.startswith((" ", "\t")):
+            if not fields or fields[-1][1] is None:
+                die(f"{control_path}: continuation line outside a field: {line}")
+            fields[-1][1] += "".join("\n" + c for c in comments) + "\n" + line
+            comments = []
+        else:
+            fields += [[c, None] for c in comments]  # kept verbatim
+            comments = []
+            if ":" in line:
+                name, value = line.split(":", 1)
+                fields.append([name, value])
+            elif line.strip():
+                die(f"{control_path}: cannot parse source paragraph line: {line}")
+    fields += [[c, None] for c in comments]
     names = [f[0].lower() for f in fields if f[1] is not None]
     if "xs-vendored-sources-rust" in names:
         die(
