@@ -51,7 +51,12 @@ upstream=$(upstream_version "$version")
 tree=$work/$src-$upstream
 # Applies Debian's patches: vendoring must see the Cargo.toml that is built.
 dpkg-source -x "$dsc" "$tree"
-[[ -f $tree/Cargo.lock ]] || die "$src $version ships no Cargo.lock; vendored mode pins upstream's locked crates"
+# Upstream's Cargo.lock as released is the baseline the vendored crates are
+# checked against, so a Debian patch to it cannot add a crate or change a
+# checksum unnoticed.
+dpkg-source --skip-patches -x "$dsc" "$work/upstream"
+[[ -f $work/upstream/Cargo.lock ]] || die "$src $version ships no Cargo.lock; vendored mode pins upstream's locked crates"
+[[ -f $tree/Cargo.lock ]] || die "$src $version: Debian's patches remove Cargo.lock; vendored mode pins upstream's locked crates"
 [[ ! -e $tree/rust-vendor ]] || die "$src $version already has a rust-vendor directory"
 
 # Vendor in a copy: cargo prunes Cargo.lock entries that Debian's patches made
@@ -64,7 +69,7 @@ cp -a "$tree" "$work/vendoring"
 		--platform='*-unknown-linux-gnu' --platform='*-unknown-linux-gnueabihf' \
 		--all-features "$work/rust-vendor"
 )
-python3 -I "$helper" lock-subset "$tree/Cargo.lock" "$work/vendoring/Cargo.lock"
+python3 -I "$helper" lock-subset "$work/upstream/Cargo.lock" "$work/vendoring/Cargo.lock"
 # Every crate whose code ships must be under a permissive licence.
 python3 -I "$helper" licenses "$work/rust-vendor"
 
