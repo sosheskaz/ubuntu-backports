@@ -218,10 +218,20 @@ mise run lint:renovate  # renovate-config-validator
 mise run lint:python    # ruff, through uv
 mise run test:scripts   # build-matrix planner, manifest parser, PPA lookup and Rust vendoring
 mise run test:renovate  # Renovate tracks every manifest (uses the network)
+mise run check:container  # build.yml's lint job in an Ubuntu container (below)
 ```
 
 `test:renovate` reads the git file list, so commit a new manifest before
 running it locally.
+
+`check:container` runs the lint job's checks (`lint:shell`, `lint:actions`,
+`lint:python` and `test:scripts`) on `ubuntu:resolute`, the release CI's
+runners use, with the tools pinned in `.config/mise.toml` built into a local
+image that is rebuilt when a pin changes. It uses Apple's `container`, Podman
+or Docker, whichever it finds first; set `CONTAINER_RUNTIME` to choose. The
+container gets a copy of the files git sees, so uncommitted changes are tested
+and the checkout is never written to. Arguments run in place of the checks:
+`mise run check:container mise run test:scripts`.
 
 Python (`scripts/lib/rust_vendor.py`) runs on Ubuntu's own `python3` in the
 build container. Outside it, uv runs it on the same Python version, pinned in
