@@ -235,7 +235,7 @@ ppa_has_source() {
 # upstream version), replace TARBALL with the published bytes when they hold
 # the same files, and fail now when they don't, rather than at upload.
 reuse_published_orig() {
-	local lp_user=$1 ppa=$2 tarball=$3 tree=$4 name url published status extracted
+	local lp_user=$1 ppa=$2 tarball=$3 tree=$4 name url published status extracted here there
 	name=$(basename "$tarball")
 	url="https://launchpad.net/~$lp_user/+archive/ubuntu/$ppa/+files/$name"
 	published=$(mktemp)
@@ -257,6 +257,16 @@ reuse_published_orig() {
 	tar -xf "$published" -C "$extracted"
 	if ! diff -r -- "$tree" "$extracted/$(basename "$tree")" >&2; then
 		die "ppa:$lp_user/$ppa already has $name with different contents, and Launchpad would reject this upload: the vendored crates for this upstream version changed (see the diff above)."
+	fi
+	# diff -r ignores modes. Launchpad allows only these bytes, so a mode
+	# difference cannot be fixed here; name it in case the build then fails
+	# with "Permission denied".
+	here=$(cd "$tree" && find . -type f -perm -100 | sort)
+	there=$(cd "$extracted/$(basename "$tree")" && find . -type f -perm -100 | sort)
+	if [[ $here != "$there" ]]; then
+		log "warning: executable bits differ from ppa:$lp_user/$ppa's $name, which is what builds:"
+		diff <(printf '%s\n' "$here") <(printf '%s\n' "$there") |
+			sed -n 's/^< /  executable here only: /p; s/^> /  executable in the PPA only: /p' >&2 || true
 	fi
 	cp -- "$published" "$tarball"
 	rm -rf -- "$published" "$extracted"

@@ -156,6 +156,24 @@ test_ppa_tarball_with_other_crates_fails_before_upload() {
 		reuse foo_1.0.orig-rust-vendor.tar.xz
 }
 
+test_executable_bits_that_differ_from_the_ppa_are_reported_not_fatal() {
+	new_scratch
+	new_fake_launchpad
+	write_crate rust-vendor/cc 1.2.0 1.63
+	printf '#!/bin/sh\n' >rust-vendor/cc/build.sh && chmod 755 rust-vendor/cc/build.sh
+	tar -cJf foo_1.0.orig-rust-vendor.tar.xz rust-vendor
+	mkdir published && cp -R rust-vendor published/ && chmod 644 published/rust-vendor/cc/build.sh
+	tar -C published -cJf fake/files/foo_1.0.orig-rust-vendor.tar.xz rust-vendor
+
+	# Launchpad has these bytes, so they ship either way; the log names the
+	# file in case the build then fails with "Permission denied".
+	local out
+	out=$(reuse foo_1.0.orig-rust-vendor.tar.xz 2>&1)
+	cmp -s fake/files/foo_1.0.orig-rust-vendor.tar.xz foo_1.0.orig-rust-vendor.tar.xz
+	assert_contains 'executable bits differ' "$out"
+	assert_contains 'executable here only: ./cc/build.sh' "$out"
+}
+
 test_ppa_errors_are_not_treated_as_absence() {
 	new_scratch
 	new_fake_launchpad
