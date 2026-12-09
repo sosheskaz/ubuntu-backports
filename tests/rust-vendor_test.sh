@@ -542,7 +542,7 @@ esac >"$out"
 cp "$out" "$cached" && printf 200
 EOF
 	chmod +x bin/curl
-	export PATH="$scratch/bin:$PATH" FAKE_DIR="$scratch/fake"
+	export PATH="$scratch/bin:$PATH" FAKE_DIR="$scratch/fake" LP_RETRY_DELAYS='0 0'
 }
 
 # ppa_accepts TARBALL NAME: Launchpad accepted an upload holding TARBALL as

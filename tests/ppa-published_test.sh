@@ -61,6 +61,23 @@ test_wait_retries_transient_series_lookup_errors() {
 	assert_eq 2 "$(calls series)"
 }
 
+test_a_single_check_asks_again_when_launchpad_hangs() {
+	new_ppa
+	respond ppa "exit 28" "http 503 Service Unavailable" "http 200 $PENDING"
+	check htop resolute
+	assert_eq 0 "$status"
+	assert_contains "published=true" "$out"
+	assert_eq 3 "$(calls ppa)"
+}
+
+test_a_single_check_gives_up_after_its_retries() {
+	new_ppa
+	respond ppa "exit 28"
+	check htop resolute
+	assert_no_answer
+	assert_eq 3 "$(calls ppa)"
+}
+
 test_wait_fails_when_transient_errors_outlast_the_deadline() {
 	new_ppa
 	respond ppa "http 503 Service Unavailable"
@@ -197,7 +214,7 @@ new_ppa() {
 	respond series 'http 200 {"name": "resolute", "version": "26.04"}'
 	: >fake/calls
 	write_fake_curl
-	export PATH="$scratch/bin:$PATH" FAKE_DIR="$scratch/fake" PPA_POLL_INTERVAL=1
+	export PATH="$scratch/bin:$PATH" FAKE_DIR="$scratch/fake" PPA_POLL_INTERVAL=1 LP_RETRY_DELAYS='0 0'
 	export LP_USER=sosheskaz PPA_NAME=backports GITHUB_OUTPUT="$scratch/github_output"
 	: >"$GITHUB_OUTPUT"
 }
