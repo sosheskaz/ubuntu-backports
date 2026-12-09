@@ -289,7 +289,7 @@ def rewrite_control(control_path, toolchain, vendored_sources):
     arch_field = (
         "build-depends-arch" if "build-depends-arch" in names else "build-depends"
     )
-    removed = []
+    removed, relaxed = [], []
     for field in fields:
         if field[1] is None:
             continue
@@ -298,10 +298,17 @@ def rewrite_control(control_path, toolchain, vendored_sources):
             continue
         kept = []
         for rel in split_relations(field[1]):
-            if any(n.startswith("librust-") for n in relation_names(rel)):
+            names = relation_names(rel)
+            if any(n.startswith("librust-") for n in names):
                 removed.append(rel)
-            else:
-                kept.append(rel)
+                continue
+            if toolchain and names in (["rustc"], ["libstd-rust-dev"]) and "(" in rel:
+                # rustc-<toolchain> brings the compiler and std this builds with,
+                # and vendoring checked it against every crate's rust-version; the
+                # series' default rustc need not meet Debian's version.
+                relaxed.append(rel)
+                rel = re.sub(r"\s*\([^)]*\)", "", rel)
+            kept.append(rel)
         if lname == "build-depends" and "cargo-auditable" not in [
             n for r in kept for n in relation_names(r)
         ]:
@@ -319,6 +326,11 @@ def rewrite_control(control_path, toolchain, vendored_sources):
     out = "\n".join(f[0] if f[1] is None else f"{f[0]}:{f[1]}" for f in fields)
     Path(control_path).write_text(out + sep + rest, encoding="utf-8")
     print(f"dropped {len(removed)} archive crate build dependencies", file=sys.stderr)
+    if relaxed:
+        print(
+            f"rustc-{toolchain} meets these instead: {', '.join(relaxed)}",
+            file=sys.stderr,
+        )
 
 
 RULES_MARKER = "# ubuntu-backports: vendored Rust build"

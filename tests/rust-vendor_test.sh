@@ -242,6 +242,24 @@ test_crate_without_a_licence_expression_fails() {
 	assert_fails 'c@1.0.0: no SPDX license expression' helper licenses vendor
 }
 
+test_a_selected_toolchain_replaces_the_default_rustc_version_requirement() {
+	new_scratch
+	write_debcargo_control control
+	# What debcargo writes for a crate with rust-version = "1.95".
+	sed -i.orig 's/^ rustc:native,$/ rustc:native (>= 1.95),/; s/^ libstd-rust-dev,$/ libstd-rust-dev (>= 1.95),/' control
+	cp control unversioned-toolchain
+
+	# rustc-1.97 brings its own compiler and std; vendoring already checked it
+	# against every crate's rust-version. cargo stays: the default one runs.
+	helper rewrite-control control 1.97 'clap@4.6.7'
+	assert_contains $'Build-Depends-Arch:\n cargo:native,\n rustc:native,\n libstd-rust-dev,\n rustc-1.97:native,\n cargo-1.97:native\n' "$(cat control)"$'\n'
+
+	# Without one, the series' default rustc must meet Debian's requirement.
+	helper rewrite-control unversioned-toolchain '' 'clap@4.6.7'
+	assert_contains ' rustc:native (>= 1.95),' "$(cat unversioned-toolchain)"
+	assert_contains ' libstd-rust-dev (>= 1.95)' "$(cat unversioned-toolchain)"
+}
+
 test_control_comments_between_continuation_lines_are_read_as_dpkg_does() {
 	new_scratch
 	# Policy 5.2: comment lines may appear even between continuation lines.
