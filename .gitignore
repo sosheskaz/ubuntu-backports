@@ -6,3 +6,6 @@ out/
 
 # uv-managed Python environment (see pyproject.toml)
 .venv/
+
+# Python bytecode from local runs
+__pycache__/
