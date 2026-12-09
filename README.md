@@ -101,7 +101,9 @@ Ubuntu series usually has older ones, so a plain backport often fails
 
 ```sh
 RUST_VENDOR=1
-RUST_TOOLCHAIN=1.97   # optional: Ubuntu's versioned rustc-1.97, if the crates need a newer rustc than the series' default
+# Optional: build with Ubuntu's versioned rustc-1.97, if the crates need a
+# newer rustc than the series' default. (Comments go on their own lines.)
+RUST_TOOLCHAIN=1.97
 ```
 
 The source package then carries the crates pinned by upstream's `Cargo.lock`
