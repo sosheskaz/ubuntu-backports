@@ -19,9 +19,11 @@ work=$(mktemp -d)
 dpkg-source -x "${dscs[0]}" "$work/src"
 # Normally already satisfied; repeated so this script also works on its own.
 DEBIAN_FRONTEND=noninteractive apt-get build-dep -y "$work/src"
-# Launchpad's builders have no network, so neither does this build: cargo is
-# told to stay offline, and other HTTP clients get a proxy that refuses every
-# connection (loopback stays direct for test suites).
+# Launchpad's builders have no network. To catch a build that needs it before
+# upload, cargo is told to stay offline, and HTTP clients that honour proxy
+# variables get one that refuses every connection (loopback stays direct for
+# test suites). Other connections still work, so Launchpad's build remains the
+# final check.
 dead_proxy=http://127.0.0.1:9
 (cd "$work/src" && env CARGO_NET_OFFLINE=true \
 	http_proxy=$dead_proxy https_proxy=$dead_proxy HTTP_PROXY=$dead_proxy HTTPS_PROXY=$dead_proxy \

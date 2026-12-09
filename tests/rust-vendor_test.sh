@@ -198,6 +198,24 @@ test_licence_expressions_are_read_as_spdx() {
 	done
 }
 
+test_crates_with_code_outside_src_root_are_still_checked() {
+	local dir
+	for dir in nested custom-path; do
+		new_scratch
+		write_crate "vendor/$dir" 1.0.0 1.99 --license='GPL-3.0-only'
+		rm "vendor/$dir/src/lib.rs"
+		case $dir in
+		nested) # [lib] path = "src/nested/lib.rs"
+			mkdir "vendor/$dir/src/nested" && echo 'pub fn f() {}' >"vendor/$dir/src/nested/lib.rs" ;;
+		custom-path) # [lib] path = "lib/mod.rs", with an empty src/
+			mkdir "vendor/$dir/lib" && echo 'pub fn f() {}' >"vendor/$dir/lib/mod.rs" ;;
+		esac
+		write_root_manifest Cargo.toml du-dust 1.2.7 ''
+		assert_fails "$dir@1.0.0: GPL-3.0-only" helper licenses vendor
+		assert_eq "1.99 $dir@1.0.0" "$(helper msrv vendor Cargo.toml)"
+	done
+}
+
 test_crate_without_a_licence_expression_fails() {
 	new_scratch
 	write_crate vendor/ring-ish 0.17.0 1.66 --no-license

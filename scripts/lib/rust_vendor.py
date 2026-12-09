@@ -73,15 +73,11 @@ def lock_subset(upstream_path, vendored_path):
 
 
 def has_code(crate_dir):
-    """Mirror dh-cargo-vendored-sources: cargo-vendor-filterer replaces crates
-    for other platforms with stubs whose only source is an empty src/lib.rs."""
-    if (crate_dir / "lib.rs").is_file() and (crate_dir / "lib.rs").stat().st_size:
-        return True
-    src = crate_dir / "src"
-    if src.is_dir():
-        return any(f.is_file() and f.stat().st_size for f in src.iterdir())
-    # A crate with a custom entry point: count it, as dh-cargo does.
-    return True
+    """cargo-vendor-filterer replaces other platforms' crates with stubs whose
+    only source is an empty src/lib.rs. Any non-empty .rs file, wherever the
+    crate keeps its sources, means code: a misjudged crate would silently skip
+    the licence and MSRV checks, so err towards checking it."""
+    return any(f.is_file() and f.stat().st_size for f in Path(crate_dir).rglob("*.rs"))
 
 
 def vendored_crates(vendor_dir):
@@ -106,7 +102,8 @@ def vendored_crates(vendor_dir):
 
 # Permissive licences (SPDX identifiers) a vendored crate may be used under:
 # their terms ask nothing of the PPA beyond keeping notices, which the source
-# package does. Anything else is a decision for a human, not this check.
+# package does. Anything else, weak copyleft such as MPL-2.0 or LGPL included,
+# is a decision for a human, not this check.
 LICENSE_ALLOWLIST = {
     "0BSD",
     "Apache-2.0",
@@ -118,7 +115,6 @@ LICENSE_ALLOWLIST = {
     "ISC",
     "MIT",
     "MIT-0",
-    "MPL-2.0",
     "Unicode-3.0",
     "Unicode-DFS-2016",
     "Unlicense",
