@@ -242,6 +242,38 @@ test_crate_without_a_licence_expression_fails() {
 	assert_fails 'c@1.0.0: no SPDX license expression' helper licenses vendor
 }
 
+test_archive_crates_leave_every_build_depends_field() {
+	new_scratch
+	# apt-get build-dep installs all three fields, so each must lose its crates.
+	cat >control <<'EOF'
+Source: rust-foo
+Build-Depends: debhelper-compat (= 13),
+ dh-sequence-cargo
+Build-Depends-Arch: cargo:native,
+ rustc:native,
+ librust-clap-4+default-dev
+Build-Depends-Indep: librust-serde-1+default-dev
+Standards-Version: 4.7.2
+EOF
+	helper rewrite-control control '' 'clap@4.6.7'
+
+	# A field left empty is not valid, so it goes.
+	assert_eq "$(
+		cat <<'EOF'
+Source: rust-foo
+Build-Depends:
+ debhelper-compat (= 13),
+ dh-sequence-cargo,
+ cargo-auditable
+Build-Depends-Arch:
+ cargo:native,
+ rustc:native
+Standards-Version: 4.7.2
+XS-Vendored-Sources-Rust: clap@4.6.7
+EOF
+	)" "$(cat control)"
+}
+
 test_a_selected_toolchain_replaces_the_default_rustc_version_requirement() {
 	new_scratch
 	write_debcargo_control control

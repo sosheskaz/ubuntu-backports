@@ -294,7 +294,8 @@ def rewrite_control(control_path, toolchain, vendored_sources):
         if field[1] is None:
             continue
         lname = field[0].lower()
-        if lname not in ("build-depends", "build-depends-arch"):
+        # apt-get build-dep installs all three, so each loses its crates.
+        if lname not in ("build-depends", "build-depends-arch", "build-depends-indep"):
             continue
         kept = []
         for rel in split_relations(field[1]):
@@ -321,6 +322,8 @@ def rewrite_control(control_path, toolchain, vendored_sources):
         die(
             f"{control_path}: no librust-*-dev build dependencies found; is this a debcargo package?"
         )
+    # A field left with no relations is not valid; drop it.
+    fields = [f for f in fields if f[1] is None or f[1].strip()]
     fields.append(["XS-Vendored-Sources-Rust", " " + vendored_sources])
 
     out = "\n".join(f[0] if f[1] is None else f"{f[0]}:{f[1]}" for f in fields)
