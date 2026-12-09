@@ -9,9 +9,6 @@ run_auto_install = false
 "aqua:rhysd/actionlint" = "1.7.12"
 "aqua:zizmorcore/zizmor" = "1.33.1"
 
-# Advisory scan of vendored Rust crates (build.yml)
-"aqua:google/osv-scanner" = "2.7.1"
-
 # Python outside the build container: uv runs it on the build series'
 # python3 version (pyproject.toml) and installs the Python dev tools.
 "aqua:astral-sh/uv" = "0.13.13"

@@ -122,29 +122,18 @@ Every vendored package must pass these checks:
 - Each executable embeds its crate list ([cargo-auditable](https://github.com/rust-secure-code/cargo-auditable)),
   the package ships its `Cargo.lock` in `/usr/share/doc/<package>/`, and with
   `RUST_TOOLCHAIN` set, its `Static-Built-Using` field names that rustc.
-- The `advisories` job reports known advisories ([OSV](https://osv.dev)) in
-  the shipped `Cargo.lock` as warnings and in the job summary. It does not
-  fail the build. To record an advisory that doesn't apply, add
-  `packages/<name>.osv-scanner.toml`:
-
-  ```toml
-  [[IgnoredVulns]]
-  id = "RUSTSEC-YYYY-NNNN"
-  reason = "why it does not apply to this program"
-  ```
 
 What this means for the people installing these packages:
 
 - Crates are linked into the binary. A fixed crate reaches the PPA only when
   upstream releases a version that locks it, Debian packages that release,
   and its Renovate pull request is merged. There is no per-crate update path.
-- Advisories are checked when a package's pull request runs. One published
-  later isn't reported until that package is built again.
-- Anyone can audit an installed binary: scanners that read cargo-auditable's
-  data (such as `cargo audit bin`, Trivy or Grype) find exactly the crates
-  compiled into it. `/usr/share/doc/<package>/Cargo.lock` is upstream's
-  lockfile, so it also lists crates only the tests or other platforms use;
-  the advisory scan reads it, and may over-report, but cannot miss a shipped crate.
+- This repository doesn't check the crates for known advisories. Anyone can
+  audit an installed binary: scanners that read cargo-auditable's data (such
+  as `cargo audit bin`, Trivy or Grype) find exactly the crates compiled into
+  it. `/usr/share/doc/<package>/Cargo.lock` is upstream's lockfile, so it
+  also lists crates only the tests or other platforms use, and a scan of it
+  may over-report.
 - Launchpad keeps one vendor tarball per upstream version. A later Debian
   revision of the same upstream version reuses the PPA's tarball, and the
   build fails before upload if its crates would differ.
@@ -154,7 +143,7 @@ What this means for the people installing these packages:
 | Piece | What it does |
 |---|---|
 | [`.github/renovate.json5`](.github/renovate.json5) | Tracks each manifest with the `deb` datasource and opens one PR per package. On PRs, `renovate.yml` checks that the PR's own config tracks every manifest. |
-| [`build.yml`](.github/workflows/build.yml) | On every PR and push: plans the changed packages, then in an `ubuntu:<series>` container on amd64 and arm64 fetches the Debian source (vendoring crates for [Rust packages](#rust-packages)), runs `backportpackage` unsigned, builds binaries and smoke-tests them. It reports known advisories in vendored crates, and rehearses signing and `dput` with a throwaway key. It uses no secrets. `build-result` is the single required check. |
+| [`build.yml`](.github/workflows/build.yml) | On every PR and push: plans the changed packages, then in an `ubuntu:<series>` container on amd64 and arm64 fetches the Debian source (vendoring crates for [Rust packages](#rust-packages)), runs `backportpackage` unsigned, builds binaries and smoke-tests them. It also rehearses signing and `dput` with a throwaway key. It uses no secrets. `build-result` is the single required check. |
 | [`upload.yml`](.github/workflows/upload.yml) | On merge to `main` (or manually, for one package): skips versions the PPA already has, builds the source package without the key, then signs it, runs `dput` in the `launchpad` environment, and waits (up to 30 minutes) for Launchpad to accept the upload, since Launchpad accepts or rejects uploads after the transfer. |
 | [`scripts/`](scripts) | The steps above, runnable on their own in an `ubuntu:<series>` container. |
 
@@ -220,7 +209,7 @@ mise run lint:shell     # shellcheck
 mise run lint:actions   # actionlint + zizmor
 mise run lint:renovate  # renovate-config-validator
 mise run lint:python    # ruff, through uv
-mise run test:scripts   # build-matrix planner, manifest parser, PPA lookup, Rust vendoring and advisory scan
+mise run test:scripts   # build-matrix planner, manifest parser, PPA lookup and Rust vendoring
 mise run test:renovate  # Renovate tracks every manifest (uses the network)
 ```
 
