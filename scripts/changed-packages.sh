@@ -4,7 +4,7 @@
 #
 # Usage:
 #   changed-packages.sh --base REF [--head REF] [--rebuild-all-on PATHSPEC]...
-#       Packages whose packages/<name>.env or packages/<name>.smoke.sh changed
+#       Packages whose packages/<name>.env or .smoke.sh changed
 #       between the merge base of REF and HEAD (default HEAD). Deleted
 #       manifests are skipped. If any --rebuild-all-on pathspec changed (the
 #       build pipeline itself), every package is included. A REF of all zeros

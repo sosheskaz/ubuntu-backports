@@ -35,7 +35,7 @@ jobs:
 
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
-          install_args: aqua:koalaman/shellcheck aqua:rhysd/actionlint aqua:zizmorcore/zizmor
+          install_args: aqua:koalaman/shellcheck aqua:rhysd/actionlint aqua:zizmorcore/zizmor aqua:astral-sh/uv
           cache: false
 
       - name: Lint and test scripts
@@ -43,9 +43,10 @@ jobs:
           GH_TOKEN: ${{ github.token }} # zizmor's online audits
           MISE_AUTO_INSTALL: 'false'
         run: |
-          for tool in shellcheck actionlint zizmor; do mise which "$tool" >/dev/null; done
+          for tool in shellcheck actionlint zizmor uv; do mise which "$tool" >/dev/null; done
           mise run lint:shell
           mise run lint:actions
+          mise run lint:python
           mise run test:scripts
 
   plan:
@@ -114,6 +115,10 @@ jobs:
         env:
           DEBFULLNAME: ${{ vars.DEBFULLNAME }}
           DEBEMAIL: ${{ vars.DEBEMAIL }}
+          # Public names, not secrets: a vendored Rust package reuses the PPA's
+          # vendor tarball for its upstream version, as the upload will.
+          LP_USER: ${{ vars.LP_USER }}
+          PPA_NAME: ${{ vars.PPA_NAME }}
         run: scripts/build-source.sh "$PACKAGE" "$SERIES" out/source
 
       - name: Build binary packages

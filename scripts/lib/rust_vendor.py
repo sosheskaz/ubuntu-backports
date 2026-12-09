@@ -1,0 +1,409 @@
+#!/usr/bin/env python3
+"""Steps of scripts/rust-vendor.sh that parse Cargo, Debian or SPDX data.
+
+Usage: rust_vendor.py COMMAND ARGS...  (run with python3 -I)
+
+  lock-subset UPSTREAM_LOCK VENDORED_LOCK
+      Fail unless every package in VENDORED_LOCK is in UPSTREAM_LOCK with the
+      same version, source and checksum. Vendoring may only drop packages.
+  licenses VENDOR_DIR
+      Fail unless every vendored crate with code can be used under licences
+      from LICENSE_ALLOWLIST alone, per its Cargo.toml license expression.
+  msrv VENDOR_DIR ROOT_CARGO_TOML
+      Print "<version> <crate>@<version>" for the highest rust-version
+      declared by the root crate or a vendored crate with code.
+  rewrite-control CONTROL TOOLCHAIN VENDORED_SOURCES
+      Replace the archive crate build dependencies with vendored ones.
+  rewrite-rules RULES TOOLCHAIN
+      Point dh-cargo at rust-vendor/ and the chosen toolchain.
+
+TOOLCHAIN is an Ubuntu versioned toolchain such as 1.97, or empty for the
+series' default rustc.
+"""
+
+import re
+import sys
+import tomllib
+from pathlib import Path
+
+VENDOR_DIR = "rust-vendor"
+
+
+def die(msg):
+    print(f"error: {msg}", file=sys.stderr)
+    sys.exit(1)
+
+
+# --- Cargo.lock ----------------------------------------------------------------
+
+
+def lock_packages(path):
+    with open(path, "rb") as f:
+        lock = tomllib.load(f)
+    return {
+        (p["name"], p["version"], p.get("source", "")): p.get("checksum", "")
+        for p in lock.get("package", [])
+    }
+
+
+def lock_subset(upstream_path, vendored_path):
+    upstream = lock_packages(upstream_path)
+    vendored = lock_packages(vendored_path)
+    added = sorted(f"{n}@{v}" for (n, v, _) in vendored.keys() - upstream.keys())
+    changed = sorted(
+        f"{n}@{v}"
+        for (n, v, s) in vendored.keys() & upstream.keys()
+        if vendored[(n, v, s)] != upstream[(n, v, s)]
+    )
+    dropped = sorted(f"{n}@{v}" for (n, v, _) in upstream.keys() - vendored.keys())
+    if dropped:
+        print(
+            f"not needed after Debian's patches: {', '.join(dropped)}", file=sys.stderr
+        )
+    if added or changed:
+        die(
+            "vendoring resolved crates that upstream's Cargo.lock does not pin "
+            f"(added: {', '.join(added) or 'none'}; checksum changed: {', '.join(changed) or 'none'}). "
+            "Debian's patches probably change dependency requirements; vendored "
+            "mode ships only upstream's locked crates, so this needs a decision."
+        )
+
+
+# --- Vendored crates -----------------------------------------------------------
+
+
+def has_code(crate_dir):
+    """cargo-vendor-filterer replaces other platforms' crates with stubs whose
+    only source is an empty src/lib.rs. Any non-empty .rs file, wherever the
+    crate keeps its sources, means code: a misjudged crate would silently skip
+    the licence and MSRV checks, so err towards checking it."""
+    return any(f.is_file() and f.stat().st_size for f in Path(crate_dir).rglob("*.rs"))
+
+
+def vendored_crates(vendor_dir):
+    """Yield (name, version, manifest) for each vendored crate with code."""
+    for crate_dir in sorted(Path(vendor_dir).iterdir()):
+        manifest_path = crate_dir / "Cargo.toml"
+        if (
+            not crate_dir.is_dir()
+            or not manifest_path.is_file()
+            or not has_code(crate_dir)
+        ):
+            continue
+        with open(manifest_path, "rb") as f:
+            manifest = tomllib.load(f)
+        package = manifest.get("package", {})
+        yield (
+            package.get("name", crate_dir.name),
+            str(package.get("version", "?")),
+            manifest,
+        )
+
+
+# Permissive licences (SPDX identifiers) a vendored crate may be used under:
+# their terms ask nothing of the PPA beyond keeping notices, which the source
+# package does. Anything else, weak copyleft such as MPL-2.0 or LGPL included,
+# is a decision for a human, not this check.
+LICENSE_ALLOWLIST = {
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "Unlicense",
+    "Zlib",
+}
+_ALLOWED = {lic.casefold() for lic in LICENSE_ALLOWLIST}
+
+
+def license_allowed(expression):
+    """Whether an SPDX license expression can be satisfied with allowlisted
+    licences alone: OR needs one side, AND both. crates.io still has the
+    legacy "MIT/Apache-2.0" form, which means OR. Raises ValueError on syntax
+    it cannot read."""
+    tokens = re.findall(r"[()]|[^\s()]+", expression.replace("/", " OR "))
+    pos = 0
+
+    def peek():
+        return tokens[pos].upper() if pos < len(tokens) else None
+
+    def take(what=None):
+        """Consume one token; with `what`, it must be an identifier."""
+        nonlocal pos
+        if what and (peek() is None or peek() in ("AND", "OR", "WITH", "(", ")")):
+            raise ValueError(f"expected {what} at token {pos + 1}")
+        pos += 1
+        return tokens[pos - 1]
+
+    # Every operand is parsed, even once the result is known, so that bad
+    # syntax anywhere is reported rather than short-circuited past.
+    def disjunction():
+        ok = conjunction()
+        while peek() == "OR":
+            take()
+            ok = conjunction() or ok
+        return ok
+
+    def conjunction():
+        ok = term()
+        while peek() == "AND":
+            take()
+            ok = term() and ok
+        return ok
+
+    def term():
+        if peek() == "(":
+            take()
+            ok = disjunction()
+            if peek() != ")":
+                raise ValueError("unbalanced parenthesis")
+            take()
+            return ok
+        lic = take("a licence")
+        if peek() == "WITH":
+            take()
+            lic = f"{lic} WITH {take('an exception')}"
+        return lic.casefold() in _ALLOWED
+
+    ok = disjunction()
+    if pos != len(tokens):
+        raise ValueError(f"unexpected {tokens[pos]!r}")
+    return ok
+
+
+def licenses(vendor_dir):
+    problems = []
+    count = 0
+    for name, version, manifest in vendored_crates(vendor_dir):
+        count += 1
+        package = manifest.get("package", {})
+        expression = package.get("license")
+        if not isinstance(expression, str) or not expression.strip():
+            hint = (
+                f" (license-file: {package['license-file']})"
+                if "license-file" in package
+                else ""
+            )
+            problems.append(f"{name}@{version}: no SPDX license expression{hint}")
+            continue
+        try:
+            if not license_allowed(expression):
+                problems.append(f"{name}@{version}: {expression}")
+        except ValueError as e:
+            problems.append(f"{name}@{version}: cannot read {expression!r}: {e}")
+    if problems:
+        die(
+            "these vendored crates are not available under the allowlisted licences "
+            "(LICENSE_ALLOWLIST in scripts/lib/rust_vendor.py):\n  "
+            + "\n  ".join(problems)
+        )
+    print(
+        f"all {count} vendored crates with code are under allowlisted licences",
+        file=sys.stderr,
+    )
+
+
+def version_key(v):
+    return tuple(int(x) for x in re.findall(r"\d+", v)[:3])
+
+
+def msrv(vendor_dir, root_manifest_path):
+    with open(root_manifest_path, "rb") as f:
+        root = tomllib.load(f).get("package", {})
+    best = (
+        str(root.get("rust-version", "0")),
+        f"{root.get('name', '?')}@{root.get('version', '?')}",
+    )
+    for name, version, manifest in vendored_crates(vendor_dir):
+        rv = manifest.get("package", {}).get("rust-version")
+        if isinstance(rv, str) and version_key(rv) > version_key(best[0]):
+            best = (rv, f"{name}@{version}")
+    print(f"{best[0]} {best[1]}")
+
+
+# --- debian/control and debian/rules -------------------------------------------
+
+
+def split_relations(value):
+    # Comment lines may sit between a field's continuation lines; dpkg ignores them.
+    lines = [line for line in value.split("\n") if not line.startswith("#")]
+    return [r.strip() for r in " ".join(lines).split(",") if r.strip()]
+
+
+def relation_names(relation):
+    """Package names in one relation, which may be an alternative (a | b)."""
+    return [
+        re.split(r"[\s(:\[<]", alt.strip(), maxsplit=1)[0]
+        for alt in relation.split("|")
+    ]
+
+
+def format_relations(relations):
+    """wrap-and-sort layout: an empty first line, then one relation per line."""
+    return "".join(f"\n {r}," for r in relations).rstrip(",")
+
+
+def rewrite_control(control_path, toolchain, vendored_sources):
+    """Edit the source paragraph only; binary paragraphs stay as Debian wrote them."""
+    text = Path(control_path).read_text(encoding="utf-8")
+    source, sep, rest = text.partition("\n\n")
+    lines = source.split("\n")
+    first = next((line for line in lines if not line.startswith("#")), "")
+    if not first.startswith("Source:"):
+        die(f"{control_path}: the first paragraph is not the source paragraph")
+
+    # Fields as (name, raw value) in order; continuation lines stay in the
+    # value, and so do comment lines between them (Policy 5.2 allows those).
+    # A comment line's place depends on the next line, so it waits.
+    fields, comments = [], []
+    for line in lines:
+        if line.startswith("#"):
+            comments.append(line)
+        elif line.startswith((" ", "\t")):
+            if not fields or fields[-1][1] is None:
+                die(f"{control_path}: continuation line outside a field: {line}")
+            fields[-1][1] += "".join("\n" + c for c in comments) + "\n" + line
+            comments = []
+        else:
+            fields += [[c, None] for c in comments]  # kept verbatim
+            comments = []
+            if ":" in line:
+                name, value = line.split(":", 1)
+                fields.append([name, value])
+            elif line.strip():
+                die(f"{control_path}: cannot parse source paragraph line: {line}")
+    fields += [[c, None] for c in comments]
+    names = [f[0].lower() for f in fields if f[1] is not None]
+    if "xs-vendored-sources-rust" in names:
+        die(
+            f"{control_path}: already has XS-Vendored-Sources-Rust; not a Debian archive-crate package"
+        )
+
+    arch_field = (
+        "build-depends-arch" if "build-depends-arch" in names else "build-depends"
+    )
+    removed, relaxed = [], []
+    for field in fields:
+        if field[1] is None:
+            continue
+        lname = field[0].lower()
+        # apt-get build-dep installs all three, so each loses its crates.
+        if lname not in ("build-depends", "build-depends-arch", "build-depends-indep"):
+            continue
+        kept = []
+        for rel in split_relations(field[1]):
+            names = relation_names(rel)
+            if any(n.startswith("librust-") for n in names):
+                removed.append(rel)
+                continue
+            if toolchain and names in (["rustc"], ["libstd-rust-dev"]) and "(" in rel:
+                # rustc-<toolchain> brings the compiler and std this builds with,
+                # and vendoring checked it against every crate's rust-version; the
+                # series' default rustc need not meet Debian's version.
+                relaxed.append(rel)
+                rel = re.sub(r"\s*\([^)]*\)", "", rel)
+            kept.append(rel)
+        if lname == "build-depends" and "cargo-auditable" not in [
+            n for r in kept for n in relation_names(r)
+        ]:
+            # Ubuntu's cargo wrapper embeds the crate list in each binary.
+            kept.append("cargo-auditable")
+        if lname == arch_field and toolchain:
+            kept += [f"rustc-{toolchain}:native", f"cargo-{toolchain}:native"]
+        field[1] = format_relations(kept)
+    if not removed:
+        die(
+            f"{control_path}: no librust-*-dev build dependencies found; is this a debcargo package?"
+        )
+    # A field left with no relations is not valid; drop it.
+    fields = [f for f in fields if f[1] is None or f[1].strip()]
+    fields.append(["XS-Vendored-Sources-Rust", " " + vendored_sources])
+
+    out = "\n".join(f[0] if f[1] is None else f"{f[0]}:{f[1]}" for f in fields)
+    Path(control_path).write_text(out + sep + rest, encoding="utf-8")
+    print(f"dropped {len(removed)} archive crate build dependencies", file=sys.stderr)
+    if relaxed:
+        print(
+            f"rustc-{toolchain} meets these instead: {', '.join(relaxed)}",
+            file=sys.stderr,
+        )
+
+
+RULES_MARKER = "# ubuntu-backports: vendored Rust build"
+
+
+def rewrite_rules(rules_path, toolchain):
+    text = Path(rules_path).read_text(encoding="utf-8")
+    if not re.search(r"--buildsystem[= ]cargo\b", text):
+        die(
+            f"{rules_path}: does not use dh's cargo buildsystem; vendored mode supports only that"
+        )
+    if "CARGO_VENDOR_DIR" in text or RULES_MARKER in text:
+        die(f"{rules_path}: already configures vendoring")
+    if "DH_ALWAYS_EXCLUDE" in text:
+        die(
+            f"{rules_path}: already sets DH_ALWAYS_EXCLUDE; merge rust-vendor/ into it by hand"
+        )
+    lines = [
+        RULES_MARKER,
+        f"# Crates come from {VENDOR_DIR}/ (the orig-{VENDOR_DIR} tarball, vendored",
+        "# from upstream's Cargo.lock), not from the archive's librust-*-dev packages.",
+        f"export CARGO_VENDOR_DIR = {VENDOR_DIR}",
+        "export CARGO_NET_OFFLINE = true",
+        # debhelper passes this to every dh command as -X; dh_clean then skips
+        # matching paths. Its default patterns (*.orig, *.rej, *~, ...) would
+        # otherwise delete the Cargo.toml.orig that every crates.io crate ships.
+        "# Keep dh_clean out of the crates: their checksums cover Cargo.toml.orig.",
+        f"export DH_ALWAYS_EXCLUDE = {VENDOR_DIR}/",
+        "export UBUNTU_ENABLE_CARGO_AUDITABLE = 1",
+    ]
+    if toolchain:
+        lines += [
+            # dh-cargo always runs /usr/share/cargo/bin/cargo, the wrapper of
+            # the default cargo; that cargo then runs the rustc found on PATH.
+            f"# Compile with rustc-{toolchain}: dh-cargo's cargo runs the first rustc on PATH.",
+            f"export PATH := /usr/lib/rust-{toolchain}/bin:$(PATH)",
+        ]
+    head, nl, body = text.partition("\n")
+    if not head.startswith("#!"):
+        die(f"{rules_path}: expected a #! line")
+    Path(rules_path).write_text(
+        head + nl + "\n".join(lines) + "\n" + body, encoding="utf-8"
+    )
+
+
+# --- CLI -------------------------------------------------------------------------
+
+
+COMMANDS = {
+    "lock-subset": (lock_subset, 2),
+    "licenses": (licenses, 1),
+    "msrv": (msrv, 2),
+    "rewrite-control": (rewrite_control, 3),
+    "rewrite-rules": (rewrite_rules, 2),
+}
+
+
+def main(argv):
+    if (
+        len(argv) < 2
+        or argv[1] not in COMMANDS
+        or len(argv) - 2 != COMMANDS[argv[1]][1]
+    ):
+        die(
+            "usage: rust_vendor.py "
+            + "|".join(COMMANDS)
+            + " ARGS... (see the module docstring)"
+        )
+    COMMANDS[argv[1]][0](*argv[2:])
+
+
+if __name__ == "__main__":
+    main(sys.argv)

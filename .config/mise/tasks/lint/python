@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+#MISE description="Lint and format-check Python with ruff (uv-managed)"
+set -euo pipefail
+# --locked fails instead of rewriting uv.lock when it is out of date with
+# pyproject.toml. Arguments (files) go to both ruff commands.
+mise exec aqua:astral-sh/uv -- uv run --locked ruff check "$@"
+exec mise exec aqua:astral-sh/uv -- uv run --locked ruff format --check --diff "$@"
