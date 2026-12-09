@@ -239,10 +239,15 @@ build container. Outside it, uv runs it on the same Python version, pinned in
 3.14), and installs the dev tools locked in `uv.lock`. Change that pin
 together with `SERIES`; Renovate doesn't propose it.
 
-To build a package locally the way CI does (requires Docker):
+To build and smoke-test a package locally the way CI's build job does, in the
+stock `ubuntu:<series>` image (series defaults to the manifest's first):
 
 ```sh
-docker run --rm -v "$PWD:/src" -w /src ubuntu:resolute sh -c \
-  'scripts/setup-builder.sh build && scripts/build-source.sh htop resolute out/source &&
-   scripts/build-binary.sh out/source out/debs && scripts/smoke-test.sh htop out/debs'
+mise run build:container htop            # packages land in out/htop-resolute/
+mise run build:container htop resolute
 ```
+
+It uses the same container runtime as `check:container`, builds for the host's
+architecture only, and takes `DEBFULLNAME` and `DEBEMAIL` from git's config
+unless they are set. `LP_USER` and `PPA_NAME`, if set, let a vendored Rust
+package check the PPA for its vendor tarball, as CI does.
