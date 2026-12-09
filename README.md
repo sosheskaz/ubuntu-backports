@@ -139,7 +139,11 @@ What this means for the people installing these packages:
   may over-report.
 - Launchpad keeps one vendor tarball per upstream version. A later Debian
   revision of the same upstream version reuses the PPA's tarball, and the
-  build fails before upload if its crates would differ.
+  build fails before upload if its crates would differ. A tarball built with
+  the same bytes is matched by the checksum Launchpad's API reports, without
+  downloading it. One with other bytes is downloaded and compared; if
+  Launchpad cannot serve it, the build fails rather than assume the name is
+  free.
 
 ## How it works
 

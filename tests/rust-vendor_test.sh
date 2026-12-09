@@ -135,11 +135,28 @@ example_a_vendor_tarball_already_in_the_ppa_is_reused_byte_for_byte() {
 
 	# A later Debian revision: the PPA has the name, so ship its bytes.
 	mkdir published && cp -R rust-vendor published/ && touch published/rust-vendor/clap/Cargo.toml
-	tar -C published -cf - rust-vendor | xz -1 >fake/files/foo_1.0.orig-rust-vendor.tar.xz
+	tar -C published -cf - rust-vendor | xz -1 >published.tar.xz
+	ppa_publishes published.tar.xz foo_1.0.orig-rust-vendor.tar.xz
 	reuse foo_1.0.orig-rust-vendor.tar.xz
 	cmp -s fake/files/foo_1.0.orig-rust-vendor.tar.xz foo_1.0.orig-rust-vendor.tar.xz
 	assert_eq 'https://launchpad.net/~sosheskaz/+archive/ubuntu/backports/+files/foo_1.0.orig-rust-vendor.tar.xz' \
 		"$(tail -n1 fake/calls)"
+}
+
+example_a_rebuild_of_the_ppa_tarball_is_matched_by_checksum_without_downloading_it() {
+	new_scratch
+	new_fake_launchpad
+	write_crate rust-vendor/clap 4.6.7 1.85
+	tar -cJf foo_1.0.orig-rust-vendor.tar.xz rust-vendor
+	cp foo_1.0.orig-rust-vendor.tar.xz built.tar.xz
+
+	# The API has the accepted tarball's checksum, so a rebuild needs nothing
+	# from Launchpad's file server, here failing as it can for a while.
+	ppa_accepts built.tar.xz foo_1.0.orig-rust-vendor.tar.xz
+	echo 503 >fake/files_status
+	reuse foo_1.0.orig-rust-vendor.tar.xz
+	cmp -s built.tar.xz foo_1.0.orig-rust-vendor.tar.xz
+	assert_eq 0 "$(grep -c '/+files/' fake/calls || true)"
 }
 
 # --- Refusals ------------------------------------------------------------------
@@ -150,10 +167,52 @@ test_ppa_tarball_with_other_crates_fails_before_upload() {
 	write_crate rust-vendor/clap 4.6.7 1.85
 	tar -cJf foo_1.0.orig-rust-vendor.tar.xz rust-vendor
 	mkdir published && write_crate published/rust-vendor/clap 4.6.8 1.85
-	tar -C published -cJf fake/files/foo_1.0.orig-rust-vendor.tar.xz rust-vendor
+	tar -C published -cJf published.tar.xz rust-vendor
+	ppa_publishes published.tar.xz foo_1.0.orig-rust-vendor.tar.xz
 
 	assert_fails 'already has foo_1.0.orig-rust-vendor.tar.xz with different contents' \
 		reuse foo_1.0.orig-rust-vendor.tar.xz
+}
+
+test_a_tarball_with_other_bytes_fails_while_launchpad_cannot_serve_it() {
+	new_scratch
+	new_fake_launchpad
+	write_crate rust-vendor/clap 4.6.7 1.85
+	tar -cJf foo_1.0.orig-rust-vendor.tar.xz rust-vendor
+	mkdir published && write_crate published/rust-vendor/clap 4.6.8 1.85
+	tar -C published -cJf published.tar.xz rust-vendor
+	ppa_accepts published.tar.xz foo_1.0.orig-rust-vendor.tar.xz
+
+	# The API says the name is taken, so neither answer means it is free.
+	assert_fails 'did not serve it (HTTP 404)' reuse foo_1.0.orig-rust-vendor.tar.xz
+	echo 503 >fake/files_status
+	assert_fails 'HTTP 503 (Launchpad has it with other bytes' reuse foo_1.0.orig-rust-vendor.tar.xz
+}
+
+test_an_upload_accepted_since_the_last_check_is_seen_past_the_api_cache() {
+	new_scratch
+	new_fake_launchpad
+	write_crate rust-vendor/clap 4.6.7 1.85
+	tar -cJf foo_1.0.orig-rust-vendor.tar.xz rust-vendor
+	reuse foo_1.0.orig-rust-vendor.tar.xz
+
+	mkdir published && write_crate published/rust-vendor/clap 4.6.8 1.85
+	tar -C published -cJf published.tar.xz rust-vendor
+	ppa_accepts published.tar.xz foo_1.0.orig-rust-vendor.tar.xz
+	assert_fails 'did not serve it (HTTP 404)' reuse foo_1.0.orig-rust-vendor.tar.xz
+}
+
+test_without_an_api_answer_the_published_contents_are_compared() {
+	new_scratch
+	new_fake_launchpad
+	write_crate rust-vendor/clap 4.6.7 1.85
+	tar -cJf foo_1.0.orig-rust-vendor.tar.xz rust-vendor
+	mkdir published && write_crate published/rust-vendor/clap 4.6.8 1.85
+	tar -C published -cJf published.tar.xz rust-vendor
+	ppa_publishes published.tar.xz foo_1.0.orig-rust-vendor.tar.xz
+	echo 503 >fake/api_status
+
+	assert_fails 'with different contents' reuse foo_1.0.orig-rust-vendor.tar.xz
 }
 
 test_executable_bits_that_differ_from_the_ppa_are_reported_not_fatal() {
@@ -163,7 +222,8 @@ test_executable_bits_that_differ_from_the_ppa_are_reported_not_fatal() {
 	printf '#!/bin/sh\n' >rust-vendor/cc/build.sh && chmod 755 rust-vendor/cc/build.sh
 	tar -cJf foo_1.0.orig-rust-vendor.tar.xz rust-vendor
 	mkdir published && cp -R rust-vendor published/ && chmod 644 published/rust-vendor/cc/build.sh
-	tar -C published -cJf fake/files/foo_1.0.orig-rust-vendor.tar.xz rust-vendor
+	tar -C published -cJf published.tar.xz rust-vendor
+	ppa_publishes published.tar.xz foo_1.0.orig-rust-vendor.tar.xz
 
 	# Launchpad has these bytes, so they ship either way; the log names the
 	# file in case the build then fails with "Permission denied".
@@ -179,7 +239,7 @@ test_ppa_errors_are_not_treated_as_absence() {
 	new_fake_launchpad
 	write_crate rust-vendor/clap 4.6.7 1.85
 	tar -cJf foo_1.0.orig-rust-vendor.tar.xz rust-vendor
-	echo 500 >fake/status
+	echo 500 >fake/files_status
 
 	assert_fails 'HTTP 500' reuse foo_1.0.orig-rust-vendor.tar.xz
 }
@@ -419,36 +479,78 @@ write_root_manifest() {
 	[[ -z $4 ]] || printf 'rust-version = "%s"\n' "$4" >>"$1"
 }
 
-# A fake curl that serves fake/files/<name> for +files/<name> URLs (404 when
-# absent), or fake/status for every request when that file exists.
+# A fake Launchpad. fake/recorded holds the files of accepted uploads, whose
+# checksums the API reports; fake/files the published ones, which +files/
+# serves (404 when absent). fake/api_status or fake/files_status, when present,
+# is the HTTP status of every API or +files/ request. Like the cache in front
+# of the API, a request without Cache-Control: no-cache gets the first
+# successful answer to that URL again.
 new_fake_launchpad() {
-	mkdir -p bin fake/files
+	mkdir -p bin fake/files fake/recorded fake/cache
 	: >fake/calls
 	cat >bin/curl <<'EOF'
 #!/usr/bin/env bash
-out='' url=''
+out='' url='' op='' fresh=false
 while (($#)); do
 	case $1 in
 	--output) out=$2 && shift ;;
+	--header) [[ $2 == 'Cache-Control: no-cache' ]] && fresh=true; shift ;;
+	--data-urlencode) [[ $2 == ws.op=* ]] && op=${2#ws.op=}; shift ;;
 	--write-out | --connect-timeout | --max-time | --retry) shift ;;
 	-*) ;;
 	*) url=$1 ;;
 	esac
 	shift
 done
-echo "$url" >>"$FAKE_DIR/calls"
-file="$FAKE_DIR/files/${url##*/}"
-if [[ -f $FAKE_DIR/status ]]; then
-	: >"$out" && cat "$FAKE_DIR/status"
-elif [[ -f $file ]]; then
-	cp "$file" "$out" && printf 200
-else
-	: >"$out" && printf 404
+echo "${op:+$op }$url" >>"$FAKE_DIR/calls"
+if [[ -z $op ]]; then
+	file="$FAKE_DIR/files/${url##*/}"
+	if [[ -f $FAKE_DIR/files_status ]]; then
+		: >"$out" && cat "$FAKE_DIR/files_status"
+	elif [[ -f $file ]]; then
+		cp "$file" "$out" && printf 200
+	else
+		: >"$out" && printf 404
+	fi
+	exit 0
 fi
+cached="$FAKE_DIR/cache/$(printf '%s' "$op $url" | cksum | cut -d' ' -f1)"
+if [[ $fresh != true && -f $cached ]]; then
+	cp "$cached" "$out" && printf 200
+	exit 0
+fi
+if [[ -f $FAKE_DIR/api_status ]]; then
+	: >"$out" && cat "$FAKE_DIR/api_status"
+	exit 0
+fi
+case $op in
+getPublishedSources)
+	if compgen -G "$FAKE_DIR/recorded/*" >/dev/null; then
+		echo '{"entries": [{"source_package_version": "1.0-1~ppa1", "self_link": "https://api.launchpad.net/devel/~sosheskaz/+archive/ubuntu/backports/+sourcepub/1"}]}'
+	else
+		echo '{"entries": []}'
+	fi
+	;;
+sourceFileUrls)
+	for f in "$FAKE_DIR"/recorded/*; do
+		[[ -f $f ]] && printf '%s %s\n' "${f##*/}" "$(sha256sum "$f" | cut -d' ' -f1)"
+	done | jq -R -s '[split("\n")[] | select(length > 0) | split(" ")
+		| {url: ("https://launchpad.net/~sosheskaz/+archive/ubuntu/backports/+sourcefiles/foo/1.0-1~ppa1/" + .[0]), sha256: .[1]}]'
+	;;
+*) echo "fake curl: unexpected ws.op $op" >&2 && exit 2 ;;
+esac >"$out"
+cp "$out" "$cached" && printf 200
 EOF
 	chmod +x bin/curl
 	export PATH="$scratch/bin:$PATH" FAKE_DIR="$scratch/fake"
 }
+
+# ppa_accepts TARBALL NAME: Launchpad accepted an upload holding TARBALL as
+# NAME; the API has its checksum, but +files/ does not serve it.
+ppa_accepts() { cp -- "$1" "fake/recorded/$2"; }
+
+# ppa_publishes TARBALL NAME: as ppa_accepts, and +files/ serves it.
+ppa_publishes() { ppa_accepts "$1" "$2" && cp -- "$1" "fake/files/$2"; }
 
 reuse() {
 	(
