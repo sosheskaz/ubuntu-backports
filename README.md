@@ -189,10 +189,10 @@ missing.
    |---|---|
    | `LP_USER` | `sosheskaz` |
    | `PPA_NAME` | `backports` |
-
-   `build.yml` reads these two as well, so a vendored Rust package reuses the
-   PPA's vendor tarball for its upstream version.
    | `DEBFULLNAME`, `DEBEMAIL` | Author of the backport changelog entries; published in the PPA's changelogs. |
+
+   `build.yml` reads `LP_USER` and `PPA_NAME` as well, so a vendored Rust
+   package reuses the PPA's vendor tarball for its upstream version.
 
 ### Renovate
 
