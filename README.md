@@ -10,6 +10,7 @@ Launchpad, which builds and publishes the binaries.
 
 | Package | Debian suite | Ubuntu series | Why |
 |---|---|---|---|
+| [golang-1.27](packages/golang-1.27.env) | `forky` (testing) | `resolute` (26.04) | Go 1.27 toolchain (`/usr/lib/go-1.27/bin/go`); `resolute` has Go 1.26, and Go programs that need 1.27 cannot build without it |
 | [htop](packages/htop.env) | `forky` (testing) | `resolute` (26.04) | 3.5.x adds the `CONTAINER` column, the `DiskIORate` meter and `show_cpu_smt_labels` |
 
 ## Using the PPA
