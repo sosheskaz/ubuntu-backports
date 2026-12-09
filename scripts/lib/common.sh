@@ -18,6 +18,10 @@ readonly PACKAGE_NAME_RE='^[a-z0-9][a-z0-9+.-]+$'
 readonly DEBIAN_VERSION_RE='^([0-9]+:)?[0-9][A-Za-z0-9.+~-]*$'
 readonly SUITE_RE='^[a-z][a-z0-9-]*$'
 readonly SERIES_RE='^[a-z]+$'
+# An Ubuntu versioned Rust toolchain: rustc-1.97 and cargo-1.97 install into
+# /usr/lib/rust-1.97/bin.
+readonly RUST_TOOLCHAIN_RE='^[0-9]+\.[0-9]+$'
+
 # A GitHub owner/repository, a release tag, and a SHA-256 digest.
 readonly GITHUB_REPO_RE='^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$'
 readonly RELEASE_TAG_RE='^v?[0-9][0-9A-Za-z.+-]*$'
@@ -45,7 +49,9 @@ ppa_dependencies() {
 # MANIFEST_SOURCE, MANIFEST_PPA, the array MANIFEST_SERIES,
 # MANIFEST_SOURCE_PACKAGE, MANIFEST_DEP_NAME (what Renovate tracks) and
 # MANIFEST_UPSTREAM_VERSION;
-# for SOURCE=debian-backport also MANIFEST_SUITE and MANIFEST_DEBIAN_VERSION;
+# for SOURCE=debian-backport also MANIFEST_SUITE, MANIFEST_DEBIAN_VERSION,
+# MANIFEST_RUST_VENDOR (0 or 1; 0 for every other SOURCE) and
+# MANIFEST_RUST_TOOLCHAIN (empty for the series' default rustc);
 # for SOURCE=go-release also MANIFEST_UPSTREAM_TAG, MANIFEST_RELEASE_VERSION
 # (the tag without its v), MANIFEST_SOURCE_SHA256 and MANIFEST_REVISION.
 # Exits non-zero with a message on any malformed input.
@@ -60,6 +66,7 @@ manifest_load() {
 	MANIFEST_SOURCE='' MANIFEST_SOURCE_PACKAGE='' MANIFEST_SERIES=() MANIFEST_PPA=''
 	MANIFEST_UPSTREAM_TAG='' MANIFEST_RELEASE_VERSION='' MANIFEST_SOURCE_SHA256=''
 	MANIFEST_REVISION='' MANIFEST_UPSTREAM_VERSION=''
+	MANIFEST_RUST_VENDOR=0 MANIFEST_RUST_TOOLCHAIN=''
 
 	while IFS= read -r line || [[ -n $line ]]; do
 		if [[ $line =~ ^#[[:space:]]*renovate:[[:space:]]*suite=([^[:space:]]+)[[:space:]]+depName=([^[:space:]]+)[[:space:]]*$ ]]; then
@@ -99,6 +106,8 @@ manifest_load() {
 		SERIES) series_raw=$value ;;
 		SOURCE_PACKAGE) MANIFEST_SOURCE_PACKAGE=$value ;;
 		REVISION) revision=$value ;;
+		RUST_VENDOR) MANIFEST_RUST_VENDOR=$value ;;
+		RUST_TOOLCHAIN) MANIFEST_RUST_TOOLCHAIN=$value ;;
 		*) die "$path: unknown key $key" ;;
 		esac
 	done <"$path"
@@ -114,6 +123,14 @@ manifest_load() {
 			die "$path: UPSTREAM_TAG, SOURCE_SHA256 and REVISION are for SOURCE=go-release"
 		: "${MANIFEST_SOURCE_PACKAGE:=$MANIFEST_DEP_NAME}"
 		[[ $MANIFEST_SOURCE_PACKAGE =~ $PACKAGE_NAME_RE ]] || die "$path: invalid SOURCE_PACKAGE '$MANIFEST_SOURCE_PACKAGE'"
+		[[ $MANIFEST_RUST_VENDOR == [01] ]] || die "$path: RUST_VENDOR must be 0 or 1, not '$MANIFEST_RUST_VENDOR'"
+		if [[ -n $MANIFEST_RUST_TOOLCHAIN ]]; then
+			[[ $MANIFEST_RUST_TOOLCHAIN =~ $RUST_TOOLCHAIN_RE ]] ||
+				die "$path: invalid RUST_TOOLCHAIN '$MANIFEST_RUST_TOOLCHAIN' (expected e.g. 1.97, for rustc-1.97)"
+			# Archive crates are built for the series' default rustc; only a
+			# vendored build can use a different one.
+			((MANIFEST_RUST_VENDOR)) || die "$path: RUST_TOOLCHAIN requires RUST_VENDOR=1"
+		fi
 		MANIFEST_UPSTREAM_VERSION=$(upstream_version "$MANIFEST_DEBIAN_VERSION")
 		;;
 	go-release)
@@ -122,8 +139,8 @@ manifest_load() {
 		[[ $MANIFEST_DEP_NAME =~ $GITHUB_REPO_RE ]] || die "$path: invalid depName '$MANIFEST_DEP_NAME' (expected <owner>/<repo>)"
 		[[ $MANIFEST_UPSTREAM_TAG =~ $RELEASE_TAG_RE ]] || die "$path: invalid UPSTREAM_TAG '$MANIFEST_UPSTREAM_TAG'"
 		[[ $MANIFEST_SOURCE_SHA256 =~ $SHA256_RE ]] || die "$path: invalid SOURCE_SHA256 '$MANIFEST_SOURCE_SHA256'"
-		[[ -z $MANIFEST_DEBIAN_VERSION$MANIFEST_SOURCE_PACKAGE ]] ||
-			die "$path: DEBIAN_VERSION and SOURCE_PACKAGE are for SOURCE=debian-backport"
+		[[ -z $MANIFEST_DEBIAN_VERSION$MANIFEST_SOURCE_PACKAGE$MANIFEST_RUST_TOOLCHAIN && $MANIFEST_RUST_VENDOR == 0 ]] ||
+			die "$path: DEBIAN_VERSION, SOURCE_PACKAGE, RUST_VENDOR and RUST_TOOLCHAIN are for SOURCE=debian-backport"
 		MANIFEST_REVISION=${revision:-1}
 		[[ $MANIFEST_REVISION =~ ^[1-9][0-9]*$ ]] || die "$path: invalid REVISION '$MANIFEST_REVISION'"
 		MANIFEST_SOURCE_PACKAGE=$MANIFEST_PACKAGE
@@ -261,7 +278,7 @@ gh_output() {
 	if [[ -n ${GITHUB_OUTPUT:-} ]]; then printf '%s=%s\n' "$1" "$2" >>"$GITHUB_OUTPUT"; fi
 }
 
-# ppa_has_source LP_USER PPA_NAME SOURCE VERSION SERIES -> prints true|false.
+# ppa_has_source LP_USER PPA SOURCE VERSION SERIES -> prints true|false.
 # Any publication status counts: Launchpad never accepts a version twice,
 # even after deletion, and an accepted upload appears as Pending before it
 # is published. Only entries naming exactly this source, version and series
@@ -404,4 +421,50 @@ collect_source_package() {
 	cp -- "$changes" "$outdir/"
 	log "source package:"
 	ls -l "$outdir" >&2
+}
+
+# reuse_published_orig LP_USER PPA TARBALL TREE
+# TARBALL is an orig component tarball generated here, holding the directory
+# TREE (e.g. rust-vendor). Launchpad accepts a file name once per archive and
+# rejects a later upload whose file of the same name has other bytes. If the
+# PPA already has TARBALL's name (an earlier Debian revision of the same
+# upstream version), replace TARBALL with the published bytes when they hold
+# the same files, and fail now when they don't, rather than at upload.
+reuse_published_orig() {
+	local lp_user=$1 ppa=$2 tarball=$3 tree=$4 name url published status extracted here there
+	name=$(basename "$tarball")
+	url="https://launchpad.net/~$lp_user/+archive/ubuntu/$ppa/+files/$name"
+	published=$(mktemp)
+	# +files/ redirects to the librarian for a file the archive has, else 404.
+	if ! status=$(curl --silent --show-error --location --connect-timeout 10 --max-time 600 \
+		--retry 3 --output "$published" --write-out '%{http_code}' "$url"); then
+		die "could not check ppa:$lp_user/$ppa for $name"
+	fi
+	case $status in
+	404)
+		rm -f -- "$published"
+		log "ppa:$lp_user/$ppa has no $name yet; using the one built here"
+		return 0
+		;;
+	200) ;;
+	*) die "checking ppa:$lp_user/$ppa for $name: HTTP $status" ;;
+	esac
+	extracted=$(mktemp -d)
+	tar -xf "$published" -C "$extracted"
+	if ! diff -r -- "$tree" "$extracted/$(basename "$tree")" >&2; then
+		die "ppa:$lp_user/$ppa already has $name with different contents, and Launchpad would reject this upload: the vendored crates for this upstream version changed (see the diff above)."
+	fi
+	# diff -r ignores modes. Launchpad allows only these bytes, so a mode
+	# difference cannot be fixed here; name it in case the build then fails
+	# with "Permission denied".
+	here=$(cd "$tree" && find . -type f -perm -100 | sort)
+	there=$(cd "$extracted/$(basename "$tree")" && find . -type f -perm -100 | sort)
+	if [[ $here != "$there" ]]; then
+		log "warning: executable bits differ from ppa:$lp_user/$ppa's $name, which is what builds:"
+		diff <(printf '%s\n' "$here") <(printf '%s\n' "$there") |
+			sed -n 's/^< /  executable here only: /p; s/^> /  executable in the PPA only: /p' >&2 || true
+	fi
+	cp -- "$published" "$tarball"
+	rm -rf -- "$published" "$extracted"
+	log "reusing $name from ppa:$lp_user/$ppa (same contents)"
 }

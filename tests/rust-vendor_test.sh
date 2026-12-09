@@ -1,0 +1,522 @@
+#!/usr/bin/env bash
+# Examples and tests for the steps of scripts/rust-vendor.sh that run without
+# an Ubuntu container: the helpers in scripts/lib/rust_vendor.py, which it
+# calls as `python3 -I rust_vendor.py COMMAND ...`, and reuse_published_orig
+# in scripts/lib/common.sh (with a fake curl standing in for Launchpad).
+# The vendoring itself needs cargo and network; build.yml runs it.
+set -euo pipefail
+repo_root=$(cd "$(dirname "$0")/.." && pwd)
+command -v uv >/dev/null || {
+	echo "uv is not on PATH; run: mise run test:scripts" >&2
+	exit 1
+}
+
+# --- Examples: what happens to a package with RUST_VENDOR=1 -----------------
+
+example_debcargo_packaging_is_rewritten_to_build_from_vendored_crates() {
+	new_scratch
+	write_debcargo_control control
+	write_debcargo_rules rules
+
+	helper rewrite-control control 1.97 'clap@4.6.7, serde@1.0.228'
+	helper rewrite-rules rules 1.97
+
+	# The archive's crates go; the vendored list, cargo-auditable and the
+	# versioned toolchain come in. The binary paragraph is untouched.
+	assert_eq "$(
+		cat <<'EOF'
+Source: rust-foo
+Section: utils
+Priority: optional
+Build-Depends:
+ debhelper-compat (= 13),
+ dh-sequence-cargo,
+ cargo-auditable
+Build-Depends-Arch:
+ cargo:native,
+ rustc:native,
+ libstd-rust-dev,
+ rustc-1.97:native,
+ cargo-1.97:native
+Maintainer: Debian Rust Maintainers <pkg-rust-maintainers@alioth-lists.debian.net>
+X-Cargo-Crate: foo
+XS-Vendored-Sources-Rust: clap@4.6.7, serde@1.0.228
+
+Package: foo
+Architecture: any
+Depends:
+ ${misc:Depends},
+ ${shlibs:Depends},
+ ${cargo:Depends}
+Static-Built-Using: ${cargo:Static-Built-Using}
+Description: example tool
+ Longer description.
+EOF
+	)" "$(cat control)"
+	assert_eq "$(
+		cat <<'EOF'
+#!/usr/bin/make -f
+# ubuntu-backports: vendored Rust build
+# Crates come from rust-vendor/ (the orig-rust-vendor tarball, vendored
+# from upstream's Cargo.lock), not from the archive's librust-*-dev packages.
+export CARGO_VENDOR_DIR = rust-vendor
+export CARGO_NET_OFFLINE = true
+# Keep dh_clean out of the crates: their checksums cover Cargo.toml.orig.
+export DH_ALWAYS_EXCLUDE = rust-vendor/
+export UBUNTU_ENABLE_CARGO_AUDITABLE = 1
+# Compile with rustc-1.97: dh-cargo's cargo runs the first rustc on PATH.
+export PATH := /usr/lib/rust-1.97/bin:$(PATH)
+
+%:
+	dh $@ --buildsystem cargo
+EOF
+	)" "$(cat rules)"
+}
+
+example_without_a_toolchain_the_series_default_rustc_builds_it() {
+	new_scratch
+	write_debcargo_control control
+	write_debcargo_rules rules
+
+	helper rewrite-control control '' 'clap@4.6.7'
+	helper rewrite-rules rules ''
+
+	assert_not_contains 'rustc-1.' "$(cat control)"
+	assert_not_contains 'PATH' "$(cat rules)"
+	assert_contains 'export CARGO_VENDOR_DIR = rust-vendor' "$(cat rules)"
+}
+
+example_vendoring_may_drop_locked_crates_but_never_add_one() {
+	new_scratch
+	write_lock upstream.lock clap@4.6.7 winapi-util@0.1.9
+	# Debian dropped the Windows-only dependency, so cargo pruned it.
+	write_lock pruned.lock clap@4.6.7
+	write_lock resolved.lock clap@4.6.7 clap@4.6.8
+
+	assert_eq '' "$(helper lock-subset upstream.lock pruned.lock 2>/dev/null)"
+	assert_contains 'not needed after Debian'"'"'s patches: winapi-util@0.1.9' \
+		"$(helper lock-subset upstream.lock pruned.lock 2>&1)"
+	assert_fails 'added: clap@4.6.8' helper lock-subset upstream.lock resolved.lock
+}
+
+example_msrv_names_the_crate_that_needs_the_newest_rustc() {
+	new_scratch
+	write_crate vendor/clap 4.6.7 1.85
+	write_crate vendor/sysinfo 0.39.6 1.95
+	write_crate vendor/windows-sys 0.61.0 1.99 --stub # another platform's crate
+	write_root_manifest Cargo.toml du-dust 1.2.7 ''
+
+	assert_eq '1.95 sysinfo@0.39.6' "$(helper msrv vendor Cargo.toml)"
+}
+
+example_every_vendored_crate_must_be_under_allowlisted_licences() {
+	new_scratch
+	write_crate vendor/clap 4.6.7 1.85 --license='MIT OR Apache-2.0'
+	write_crate vendor/unicode-ident 1.0.22 1.31 --license='(MIT OR Apache-2.0) AND Unicode-3.0'
+	write_crate vendor/memchr 2.7.6 1.61 --license='Unlicense/MIT' # crates.io's legacy "/" means OR
+	# Another platform's stub ships no code, so its licence does not matter.
+	write_crate vendor/windows-only 1.0.0 1.70 --stub --license='GPL-3.0-only'
+	helper licenses vendor
+
+	write_crate vendor/readline-ish 1.0.0 1.70 --license='GPL-3.0-or-later'
+	assert_fails 'readline-ish@1.0.0: GPL-3.0-or-later' helper licenses vendor
+}
+
+example_a_vendor_tarball_already_in_the_ppa_is_reused_byte_for_byte() {
+	new_scratch
+	new_fake_launchpad
+	write_crate rust-vendor/clap 4.6.7 1.85
+	tar -cJf built.tar.xz rust-vendor
+	cp built.tar.xz foo_1.0.orig-rust-vendor.tar.xz
+
+	# First upload of this upstream version: nothing in the PPA, keep ours.
+	reuse foo_1.0.orig-rust-vendor.tar.xz
+	cmp -s built.tar.xz foo_1.0.orig-rust-vendor.tar.xz
+
+	# A later Debian revision: the PPA has the name, so ship its bytes.
+	mkdir published && cp -R rust-vendor published/ && touch published/rust-vendor/clap/Cargo.toml
+	tar -C published -cf - rust-vendor | xz -1 >fake/files/foo_1.0.orig-rust-vendor.tar.xz
+	reuse foo_1.0.orig-rust-vendor.tar.xz
+	cmp -s fake/files/foo_1.0.orig-rust-vendor.tar.xz foo_1.0.orig-rust-vendor.tar.xz
+	assert_eq 'https://launchpad.net/~sosheskaz/+archive/ubuntu/backports/+files/foo_1.0.orig-rust-vendor.tar.xz' \
+		"$(tail -n1 fake/calls)"
+}
+
+# --- Refusals ------------------------------------------------------------------
+
+test_ppa_tarball_with_other_crates_fails_before_upload() {
+	new_scratch
+	new_fake_launchpad
+	write_crate rust-vendor/clap 4.6.7 1.85
+	tar -cJf foo_1.0.orig-rust-vendor.tar.xz rust-vendor
+	mkdir published && write_crate published/rust-vendor/clap 4.6.8 1.85
+	tar -C published -cJf fake/files/foo_1.0.orig-rust-vendor.tar.xz rust-vendor
+
+	assert_fails 'already has foo_1.0.orig-rust-vendor.tar.xz with different contents' \
+		reuse foo_1.0.orig-rust-vendor.tar.xz
+}
+
+test_executable_bits_that_differ_from_the_ppa_are_reported_not_fatal() {
+	new_scratch
+	new_fake_launchpad
+	write_crate rust-vendor/cc 1.2.0 1.63
+	printf '#!/bin/sh\n' >rust-vendor/cc/build.sh && chmod 755 rust-vendor/cc/build.sh
+	tar -cJf foo_1.0.orig-rust-vendor.tar.xz rust-vendor
+	mkdir published && cp -R rust-vendor published/ && chmod 644 published/rust-vendor/cc/build.sh
+	tar -C published -cJf fake/files/foo_1.0.orig-rust-vendor.tar.xz rust-vendor
+
+	# Launchpad has these bytes, so they ship either way; the log names the
+	# file in case the build then fails with "Permission denied".
+	local out
+	out=$(reuse foo_1.0.orig-rust-vendor.tar.xz 2>&1)
+	cmp -s fake/files/foo_1.0.orig-rust-vendor.tar.xz foo_1.0.orig-rust-vendor.tar.xz
+	assert_contains 'executable bits differ' "$out"
+	assert_contains 'executable here only: ./cc/build.sh' "$out"
+}
+
+test_ppa_errors_are_not_treated_as_absence() {
+	new_scratch
+	new_fake_launchpad
+	write_crate rust-vendor/clap 4.6.7 1.85
+	tar -cJf foo_1.0.orig-rust-vendor.tar.xz rust-vendor
+	echo 500 >fake/status
+
+	assert_fails 'HTTP 500' reuse foo_1.0.orig-rust-vendor.tar.xz
+}
+
+test_changed_checksum_for_a_locked_crate_fails() {
+	new_scratch
+	write_lock upstream.lock clap@4.6.7
+	write_lock tampered.lock clap@4.6.7
+	sed -i.bak 's/^checksum = .*/checksum = "0000"/' tampered.lock
+
+	assert_fails 'checksum changed: clap@4.6.7' helper lock-subset upstream.lock tampered.lock
+}
+
+test_licence_expressions_are_read_as_spdx() {
+	new_scratch
+	local expr
+	for expr in 'MIT' 'mit or apache-2.0' 'Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT' \
+		'MIT/Apache-2.0' '(MIT OR Apache-2.0) AND BSD-3-Clause' 'GPL-3.0-only OR MIT' \
+		'((Zlib))' 'MIT OR (Apache-2.0 AND GPL-2.0-only)'; do
+		rm -rf vendor && write_crate vendor/c 1.0.0 1.70 --license="$expr"
+		helper licenses vendor 2>/dev/null || {
+			echo "rejected allowed expression: $expr" >&2
+			return 1
+		}
+	done
+	for expr in 'GPL-3.0-only' 'MIT AND GPL-2.0-only' 'Apache-2.0 WITH Classpath-exception-2.0' \
+		'(MIT AND LGPL-2.1-or-later) OR GPL-3.0-only' 'MIT+'; do
+		rm -rf vendor && write_crate vendor/c 1.0.0 1.70 --license="$expr"
+		assert_fails "c@1.0.0: $expr" helper licenses vendor
+	done
+	for expr in 'MIT OR' '(MIT' 'MIT)' 'MIT Apache-2.0' 'MIT WITH' 'OR MIT' 'MIT AND ()'; do
+		rm -rf vendor && write_crate vendor/c 1.0.0 1.70 --license="$expr"
+		assert_fails "c@1.0.0: cannot read" helper licenses vendor
+	done
+}
+
+test_crates_with_code_outside_src_root_are_still_checked() {
+	local dir
+	for dir in nested custom-path; do
+		new_scratch
+		write_crate "vendor/$dir" 1.0.0 1.99 --license='GPL-3.0-only'
+		rm "vendor/$dir/src/lib.rs"
+		case $dir in
+		nested) # [lib] path = "src/nested/lib.rs"
+			mkdir "vendor/$dir/src/nested" && echo 'pub fn f() {}' >"vendor/$dir/src/nested/lib.rs" ;;
+		custom-path) # [lib] path = "lib/mod.rs", with an empty src/
+			mkdir "vendor/$dir/lib" && echo 'pub fn f() {}' >"vendor/$dir/lib/mod.rs" ;;
+		esac
+		write_root_manifest Cargo.toml du-dust 1.2.7 ''
+		assert_fails "$dir@1.0.0: GPL-3.0-only" helper licenses vendor
+		assert_eq "1.99 $dir@1.0.0" "$(helper msrv vendor Cargo.toml)"
+	done
+}
+
+test_crate_without_a_licence_expression_fails() {
+	new_scratch
+	write_crate vendor/ring-ish 0.17.0 1.66 --no-license
+	assert_fails 'ring-ish@0.17.0: no SPDX license expression (license-file: LICENSE)' helper licenses vendor
+	rm -rf vendor && write_crate vendor/c 1.0.0 1.70 --license='  '
+	assert_fails 'c@1.0.0: no SPDX license expression' helper licenses vendor
+}
+
+test_archive_crates_leave_every_build_depends_field() {
+	new_scratch
+	# apt-get build-dep installs all three fields, so each must lose its crates.
+	cat >control <<'EOF'
+Source: rust-foo
+Build-Depends: debhelper-compat (= 13),
+ dh-sequence-cargo
+Build-Depends-Arch: cargo:native,
+ rustc:native,
+ librust-clap-4+default-dev
+Build-Depends-Indep: librust-serde-1+default-dev
+Standards-Version: 4.7.2
+EOF
+	helper rewrite-control control '' 'clap@4.6.7'
+
+	# A field left empty is not valid, so it goes.
+	assert_eq "$(
+		cat <<'EOF'
+Source: rust-foo
+Build-Depends:
+ debhelper-compat (= 13),
+ dh-sequence-cargo,
+ cargo-auditable
+Build-Depends-Arch:
+ cargo:native,
+ rustc:native
+Standards-Version: 4.7.2
+XS-Vendored-Sources-Rust: clap@4.6.7
+EOF
+	)" "$(cat control)"
+}
+
+test_a_selected_toolchain_replaces_the_default_rustc_version_requirement() {
+	new_scratch
+	write_debcargo_control control
+	# What debcargo writes for a crate with rust-version = "1.95".
+	sed -i.orig 's/^ rustc:native,$/ rustc:native (>= 1.95),/; s/^ libstd-rust-dev,$/ libstd-rust-dev (>= 1.95),/' control
+	cp control unversioned-toolchain
+
+	# rustc-1.97 brings its own compiler and std; vendoring already checked it
+	# against every crate's rust-version. cargo stays: the default one runs.
+	helper rewrite-control control 1.97 'clap@4.6.7'
+	assert_contains $'Build-Depends-Arch:\n cargo:native,\n rustc:native,\n libstd-rust-dev,\n rustc-1.97:native,\n cargo-1.97:native\n' "$(cat control)"$'\n'
+
+	# Without one, the series' default rustc must meet Debian's requirement.
+	helper rewrite-control unversioned-toolchain '' 'clap@4.6.7'
+	assert_contains ' rustc:native (>= 1.95),' "$(cat unversioned-toolchain)"
+	assert_contains ' libstd-rust-dev (>= 1.95)' "$(cat unversioned-toolchain)"
+}
+
+test_control_comments_between_continuation_lines_are_read_as_dpkg_does() {
+	new_scratch
+	# Policy 5.2: comment lines may appear even between continuation lines.
+	cat >control <<'EOF'
+# Maintained by hand
+Source: rust-foo
+Build-Depends: debhelper-compat (= 13),
+# librust-old-dev,
+ librust-clap-4+default-dev (>= 4.6),
+ dh-sequence-cargo
+# about the next field
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+EOF
+	helper rewrite-control control '' 'clap@4.6.7'
+
+	assert_eq "$(
+		cat <<'EOF'
+# Maintained by hand
+Source: rust-foo
+Build-Depends:
+ debhelper-compat (= 13),
+ dh-sequence-cargo,
+ cargo-auditable
+# about the next field
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+XS-Vendored-Sources-Rust: clap@4.6.7
+EOF
+	)" "$(cat control)"
+}
+
+test_only_debcargo_packages_are_rewritten() {
+	new_scratch
+	write_debcargo_control control
+	helper rewrite-control control 1.97 'clap@4.6.7'
+	assert_fails 'already has XS-Vendored-Sources-Rust' helper rewrite-control control 1.97 'clap@4.6.7'
+
+	printf 'Source: rust-foo\nBuild-Depends: debhelper-compat (= 13), cargo\n\nPackage: foo\n' >plain
+	assert_fails 'no librust-*-dev build dependencies' helper rewrite-control plain 1.97 'clap@4.6.7'
+
+	printf '#!/usr/bin/make -f\n%%:\n\tdh $@\n' >rules
+	assert_fails "does not use dh's cargo buildsystem" helper rewrite-rules rules 1.97
+	write_debcargo_rules rules
+	helper rewrite-rules rules 1.97
+	assert_fails 'already configures vendoring' helper rewrite-rules rules 1.97
+	# Ours would be overridden or would override Debian's: needs a person.
+	printf '#!/usr/bin/make -f\nexport DH_ALWAYS_EXCLUDE = CVS\n%%:\n\tdh $@ --buildsystem cargo\n' >rules
+	assert_fails 'already sets DH_ALWAYS_EXCLUDE' helper rewrite-rules rules 1.97
+}
+
+# --- Fixtures ----------------------------------------------------------------
+
+new_scratch() {
+	scratch=$(mktemp -d)
+	cd "$scratch"
+}
+
+# As rust-vendor.sh runs it (python3 -I), on the Python version pyproject.toml
+# pins to the build series' python3, wherever the tests run.
+helper() { uv run --project "$repo_root" --locked --quiet python -I "$repo_root/scripts/lib/rust_vendor.py" "$@"; }
+
+write_debcargo_control() {
+	cat >"$1" <<'EOF'
+Source: rust-foo
+Section: utils
+Priority: optional
+Build-Depends: debhelper-compat (= 13),
+ dh-sequence-cargo
+Build-Depends-Arch: cargo:native,
+ rustc:native,
+ libstd-rust-dev,
+ librust-clap-4+default-dev (>= 4.4),
+ librust-serde-1+derive-dev
+Maintainer: Debian Rust Maintainers <pkg-rust-maintainers@alioth-lists.debian.net>
+X-Cargo-Crate: foo
+
+Package: foo
+Architecture: any
+Depends:
+ ${misc:Depends},
+ ${shlibs:Depends},
+ ${cargo:Depends}
+Static-Built-Using: ${cargo:Static-Built-Using}
+Description: example tool
+ Longer description.
+EOF
+}
+
+write_debcargo_rules() { printf '#!/usr/bin/make -f\n\n%%:\n\tdh $@ --buildsystem cargo\n' >"$1"; }
+
+# write_lock FILE NAME@VERSION... : a Cargo.lock with crates.io packages.
+write_lock() {
+	local file=$1 spec
+	shift
+	printf '# This file is automatically @generated by Cargo.\nversion = 4\n' >"$file"
+	for spec in "$@"; do
+		printf '\n[[package]]\nname = "%s"\nversion = "%s"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\nchecksum = "sha256-of-%s"\n' \
+			"${spec%@*}" "${spec#*@}" "$spec" >>"$file"
+	done
+}
+
+# write_crate DIR VERSION RUST_VERSION [--stub] [--license=EXPR | --no-license]:
+# a vendored crate, by default under "MIT OR Apache-2.0". A stub is what
+# cargo-vendor-filterer leaves for another platform's crate.
+write_crate() {
+	local dir=$1 version=$2 rust_version=$3 stub=0 license='license = "MIT OR Apache-2.0"' opt
+	shift 3
+	for opt; do
+		case $opt in
+		--stub) stub=1 ;;
+		--license=*) license="license = \"${opt#--license=}\"" ;;
+		--no-license) license='license-file = "LICENSE"' ;;
+		*) return 1 ;;
+		esac
+	done
+	mkdir -p "$dir/src"
+	printf '[package]\nname = "%s"\nversion = "%s"\nrust-version = "%s"\n%s\n' \
+		"$(basename "$dir")" "$version" "$rust_version" "$license" >"$dir/Cargo.toml"
+	if ((stub)); then : >"$dir/src/lib.rs"; else echo 'pub fn f() {}' >"$dir/src/lib.rs"; fi
+}
+
+write_root_manifest() {
+	printf '[package]\nname = "%s"\nversion = "%s"\n' "$2" "$3" >"$1"
+	[[ -z $4 ]] || printf 'rust-version = "%s"\n' "$4" >>"$1"
+}
+
+# A fake curl that serves fake/files/<name> for +files/<name> URLs (404 when
+# absent), or fake/status for every request when that file exists.
+new_fake_launchpad() {
+	mkdir -p bin fake/files
+	: >fake/calls
+	cat >bin/curl <<'EOF'
+#!/usr/bin/env bash
+out='' url=''
+while (($#)); do
+	case $1 in
+	--output) out=$2 && shift ;;
+	--write-out | --connect-timeout | --max-time | --retry) shift ;;
+	-*) ;;
+	*) url=$1 ;;
+	esac
+	shift
+done
+echo "$url" >>"$FAKE_DIR/calls"
+file="$FAKE_DIR/files/${url##*/}"
+if [[ -f $FAKE_DIR/status ]]; then
+	: >"$out" && cat "$FAKE_DIR/status"
+elif [[ -f $file ]]; then
+	cp "$file" "$out" && printf 200
+else
+	: >"$out" && printf 404
+fi
+EOF
+	chmod +x bin/curl
+	export PATH="$scratch/bin:$PATH" FAKE_DIR="$scratch/fake"
+}
+
+reuse() {
+	(
+		# shellcheck source=scripts/lib/common.sh
+		. "$repo_root/scripts/lib/common.sh"
+		reuse_published_orig sosheskaz backports "$1" rust-vendor
+	)
+}
+
+assert_eq() {
+	if [[ $1 != "$2" ]]; then
+		diff <(printf '%s\n' "$1") <(printf '%s\n' "$2") >&2 || true
+		return 1
+	fi
+}
+
+assert_contains() {
+	[[ $2 == *"$1"* ]] || {
+		printf '  expected to contain %q:\n%s\n' "$1" "$2" >&2
+		return 1
+	}
+}
+
+assert_not_contains() {
+	[[ $2 != *"$1"* ]] || {
+		printf '  expected not to contain %q:\n%s\n' "$1" "$2" >&2
+		return 1
+	}
+}
+
+assert_fails() {
+	local want=$1 out
+	shift
+	if out=$("$@" 2>&1); then
+		printf '  expected failure mentioning %q, but it succeeded: %s\n' "$want" "$out" >&2
+		return 1
+	fi
+	if [[ $out != *"$want"* ]]; then
+		printf '  expected error mentioning %q, got: %s\n' "$want" "$out" >&2
+		return 1
+	fi
+}
+
+# --- Runner ------------------------------------------------------------------
+
+failures=0
+err=$(mktemp)
+# Run tests in file order (examples first); declare -F would sort them.
+mapfile -t tests < <(grep -oE '^(example|test)_[a-z0-9_]+\(\)' "$0" | tr -d '()')
+for t in "${tests[@]}"; do
+	# Not in an `if`: set -e must stay active inside the test function.
+	set +e
+	(
+		set -e
+		"$t"
+	) >/dev/null 2>"$err"
+	status=$?
+	set -e
+	if ((status == 0)); then
+		printf 'ok   %s\n' "$t"
+	else
+		printf 'FAIL %s\n' "$t"
+		sed 's/^/     /' "$err"
+		failures=$((failures + 1))
+	fi
+done
+((failures == 0)) || {
+	printf '%d failing\n' "$failures"
+	exit 1
+}
+printf 'all %d passed\n' "${#tests[@]}"

@@ -19,6 +19,7 @@ publishes the binaries.
 |---|---|---|---|
 | [golang-1.27](packages/golang-1.27.env) | `forky` (testing) | `resolute` (26.04) | Go 1.27 toolchain (`/usr/lib/go-1.27/bin/go`); `resolute` has Go 1.26. `ppa:sosheskaz/ppa` builds with it. |
 | [htop](packages/htop.env) | `forky` (testing) | `resolute` (26.04) | 3.5.x adds the `CONTAINER` column, the `DiskIORate` meter and `show_cpu_smt_labels` |
+| [dust](packages/dust.env) (`du-dust`) | `forky` (testing) | `resolute` (26.04) | Newer than resolute's 1.2.4; built from vendored crates (see [Rust packages](#rust-packages)) |
 
 ### `ppa:sosheskaz/ppa`
 
@@ -126,9 +127,57 @@ SERIES="resolute"
 Open a pull request. CI builds and smoke-tests the new package, and merging
 uploads it. Nothing else needs to change.
 
-Only Debian's packaging is used, unmodified. If a package doesn't build on the
+Debian's packaging is used unmodified, except that Rust packages can opt in to
+building from vendored crates (below). If a package doesn't build on the
 target series, the pull request fails; fixing it needs a decision about
 carrying patches, which this repository doesn't do yet.
+
+## Rust packages
+
+Debian builds Rust programs from its `librust-*-dev` crate packages, and an
+Ubuntu series usually has older ones, so a plain backport often fails
+`apt-get build-dep`. For such a package, add to its manifest:
+
+```sh
+RUST_VENDOR=1
+# Optional: build with Ubuntu's versioned rustc-1.97, if the crates need a
+# newer rustc than the series' default. (Comments go on their own lines.)
+RUST_TOOLCHAIN=1.97
+```
+
+The source package then carries the crates pinned by upstream's `Cargo.lock`
+(after Debian's patches; Linux targets only, other platforms' crates are
+empty stubs) as a `<source>_<upstream>.orig-rust-vendor.tar.xz` component.
+Its `librust-*` build dependencies are replaced, and it builds with dh-cargo's
+vendored mode, as Ubuntu's own vendored packages do. The changelog entry reads
+"Vendored-crate backport". If the crates need a newer rustc than the build
+would use, vendoring fails and names the crate and the toolchains the series
+has.
+
+Every vendored package must pass these checks:
+
+- Vendoring may drop lockfile entries that Debian's patches made unused, but
+  never add a crate or change a checksum.
+- Every crate with code must be available under a permissive licence from
+  `LICENSE_ALLOWLIST` in [`scripts/lib/rust_vendor.py`](scripts/lib/rust_vendor.py).
+- Each executable embeds its crate list ([cargo-auditable](https://github.com/rust-secure-code/cargo-auditable)),
+  the package ships its `Cargo.lock` in `/usr/share/doc/<package>/`, and with
+  `RUST_TOOLCHAIN` set, its `Static-Built-Using` field names that rustc.
+
+What this means for the people installing these packages:
+
+- Crates are linked into the binary. A fixed crate reaches the PPA only when
+  upstream releases a version that locks it, Debian packages that release,
+  and its Renovate pull request is merged. There is no per-crate update path.
+- This repository doesn't check the crates for known advisories. Anyone can
+  audit an installed binary: scanners that read cargo-auditable's data (such
+  as `cargo audit bin`, Trivy or Grype) find exactly the crates compiled into
+  it. `/usr/share/doc/<package>/Cargo.lock` is upstream's lockfile, so it
+  also lists crates only the tests or other platforms use, and a scan of it
+  may over-report.
+- Launchpad keeps one vendor tarball per upstream version. A later Debian
+  revision of the same upstream version reuses the PPA's tarball, and the
+  build fails before upload if its crates would differ.
 
 ## Packaging a Go program
 
@@ -191,7 +240,7 @@ backport (`packages/golang-1.N.env`) first.
 | Piece | What it does |
 |---|---|
 | [`.github/renovate.json5`](.github/renovate.json5) | Tracks each manifest (Debian backports with the `deb` datasource, Go programs with `github-release-attachments`) and opens one PR per package. On PRs, `renovate.yml` checks that the PR's own config tracks every manifest. |
-| [`build.yml`](.github/workflows/build.yml) | On every PR and push: plans the changed packages, then in an `ubuntu:<series>` container on amd64 and arm64 builds the source package unsigned (a Debian backport with `backportpackage`; a Go program from its release, with [`packaging/go`](packaging/go/debian)), builds binaries and smoke-tests them. It also rehearses signing and `dput` with a throwaway key. It uses no secrets. `build-result` is the single required check. |
+| [`build.yml`](.github/workflows/build.yml) | On every PR and push: plans the changed packages, then in an `ubuntu:<series>` container on amd64 and arm64 builds the source package unsigned (a Debian backport with `backportpackage`, vendoring crates for [Rust packages](#rust-packages); a Go program from its release, with [`packaging/go`](packaging/go/debian)), builds binaries and smoke-tests them. It also rehearses signing and `dput` with a throwaway key. It uses no secrets. `build-result` is the single required check. |
 | [`upload.yml`](.github/workflows/upload.yml) | On merge to `main` (or manually, for one package): skips versions the package's PPA already has, builds the source package without the key, then signs it, runs `dput` in the `launchpad` environment, and waits (up to 30 minutes) for Launchpad to accept the upload, since Launchpad accepts or rejects uploads after the transfer. |
 | [`scripts/`](scripts) | The steps above, runnable on their own in an `ubuntu:<series>` container. |
 
@@ -252,6 +301,10 @@ missing.
    | `LP_USER` | `sosheskaz`, the owner of both PPAs. Each manifest's `PPA=` names its PPA. |
    | `DEBFULLNAME`, `DEBEMAIL` | Author of the changelog entries (and, for Go programs, the `Maintainer`); published in the PPAs. |
 
+   `build.yml` reads `LP_USER` as well: a vendored Rust package reuses the
+   vendor tarball its PPA already has for its upstream version, and a package
+   whose PPA depends on another builds against it.
+
 ### Renovate
 
 Renovate runs from [`renovate.yml`](.github/workflows/renovate.yml) as a GitHub
@@ -268,12 +321,19 @@ mise run check          # everything below
 mise run lint:shell     # shellcheck
 mise run lint:actions   # actionlint + zizmor
 mise run lint:renovate  # renovate-config-validator
-mise run test:scripts   # build-matrix planner, manifest parser, PPA lookup, Go packaging
+mise run lint:python    # ruff, through uv
+mise run test:scripts   # build-matrix planner, manifest parser, PPA lookup, Go packaging and Rust vendoring
 mise run test:renovate  # Renovate tracks every manifest (uses the network)
 ```
 
 `test:renovate` reads the git file list, so commit a new manifest before
 running it locally.
+
+Python (`scripts/lib/rust_vendor.py`) runs on Ubuntu's own `python3` in the
+build container. Outside it, uv runs it on the same Python version, pinned in
+[`pyproject.toml`](pyproject.toml) to the build series' `python3` (resolute:
+3.14), and installs the dev tools locked in `uv.lock`. Change that pin
+together with `SERIES`; Renovate doesn't propose it.
 
 To build a package locally the way CI does (requires Docker):
 
