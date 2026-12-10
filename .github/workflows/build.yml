@@ -96,7 +96,13 @@ jobs:
         target: ${{ fromJSON(needs.plan.outputs.matrix).include }}
         arch: [amd64, arm64]
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
-    container: ubuntu:${{ matrix.target.series }}
+    # --init makes PID 1 an init that reaps orphaned processes, as on
+    # Launchpad's builders. Without it PID 1 is `tail -f /dev/null`, which
+    # never reaps, so a test that waits for a killed process group to vanish
+    # (swys's suspended-prompt tests) sees its zombies as survivors.
+    container:
+      image: ubuntu:${{ matrix.target.series }}
+      options: --init
     permissions:
       contents: read
     env:
