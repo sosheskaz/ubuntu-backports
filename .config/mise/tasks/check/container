@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+#MISE description="Run build.yml's lint job (linters and script tests) in an Ubuntu container"
+# Usage: mise run check:container [COMMAND...]
+# COMMAND runs in the container instead of the lint job, e.g.
+# `mise run check:container mise run test:scripts`.
+# Runs on CONTAINER_RUNTIME, or the first of Apple's container, podman and
+# docker found.
+set -euo pipefail
+# shellcheck source=../../lib/container.sh
+. "$(dirname "$0")/../../lib/container.sh"
+
+runtime=$(container_runtime)
+
+# The image is named after its inputs, so changing a pin builds a new one.
+inputs=(.config/container/check.Containerfile .config/mise.toml pyproject.toml uv.lock)
+image=ubuntu-backports-check:$(cat "${inputs[@]}" | git hash-object --stdin | cut -c1-12)
+if ! "$runtime" image inspect "$image" >/dev/null 2>&1; then
+	# Only the inputs as build context: the main checkout holds .git and every
+	# worktree.
+	context=$(mktemp -d)
+	trap 'rm -rf -- "$context"' EXIT
+	for f in "${inputs[@]}"; do
+		mkdir -p "$context/$(dirname "$f")"
+		cp -- "$f" "$context/$f"
+	done
+	"$runtime" build --tag "$image" --file "$context/${inputs[0]}" "$context"
+fi
+
+if (($# == 0)); then
+	set -- bash -c 'mise run lint:shell && mise run lint:actions && mise run lint:python && mise run test:scripts'
+fi
+
+git_files_tar |
+	"$runtime" run --rm -i "$image" bash -c \
+		'tar -x --no-same-owner -f - && git init -q -b main && git add -A && exec "$@"' bash "$@"
