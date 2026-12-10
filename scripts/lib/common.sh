@@ -26,9 +26,15 @@ readonly RUST_TOOLCHAIN_RE='^[0-9]+\.[0-9]+$'
 readonly GITHUB_REPO_RE='^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$'
 readonly RELEASE_TAG_RE='^v?[0-9][0-9A-Za-z.+-]*$'
 readonly SHA256_RE='^[0-9a-f]{64}$'
+# A full git commit id (SHA-1), and an Ubuntu versioned Go toolchain:
+# golang-1.26-go installs into /usr/lib/go-1.26/bin.
+readonly GIT_COMMIT_RE='^[0-9a-f]{40}$'
+readonly GO_TOOLCHAIN_RE='^1\.[1-9][0-9]*$'
 
 # The PPAs a manifest's PPA= can name, all owned by LP_USER.
-#   backports: Debian packages backported to Ubuntu series.
+#   backports: newer versions of programs Ubuntu ships: Debian packages
+#              backported to Ubuntu series, and a few programs built from
+#              their upstream releases (SOURCE=go-upstream).
 #   ppa:       software sosheskaz writes, built from its releases.
 readonly PPAS='backports ppa'
 
@@ -53,7 +59,10 @@ ppa_dependencies() {
 # MANIFEST_DEBIAN_SNAPSHOT, MANIFEST_RUST_VENDOR (0 or 1; 0 for every other SOURCE) and
 # MANIFEST_RUST_TOOLCHAIN (empty for the series' default rustc) and MANIFEST_PPA_SUFFIX;
 # for SOURCE=go-release also MANIFEST_UPSTREAM_TAG, MANIFEST_RELEASE_VERSION
-# (the tag without its v), MANIFEST_SOURCE_SHA256 and MANIFEST_REVISION.
+# (the tag without its v), MANIFEST_SOURCE_SHA256 and MANIFEST_REVISION;
+# for SOURCE=go-upstream the same, but MANIFEST_UPSTREAM_COMMIT (the commit
+# the tag points to) and MANIFEST_GO_TOOLCHAIN (e.g. 1.26) instead of
+# MANIFEST_SOURCE_SHA256.
 # Exits non-zero with a message on any malformed input.
 manifest_load() {
 	local path=$1 line key value series series_raw='' datasource='' revision='' ppa_revision=''
@@ -68,6 +77,7 @@ manifest_load() {
 	MANIFEST_UPSTREAM_TAG='' MANIFEST_RELEASE_VERSION='' MANIFEST_SOURCE_SHA256=''
 	MANIFEST_REVISION='' MANIFEST_UPSTREAM_VERSION='' MANIFEST_PPA_SUFFIX=''
 	MANIFEST_RUST_VENDOR=0 MANIFEST_RUST_TOOLCHAIN=''
+	MANIFEST_UPSTREAM_COMMIT='' MANIFEST_GO_TOOLCHAIN=''
 
 	while IFS= read -r line || [[ -n $line ]]; do
 		if [[ $line =~ ^#[[:space:]]*renovate:[[:space:]]*suite=([^[:space:]]+)[[:space:]]+depName=([^[:space:]]+)[[:space:]]*$ ]]; then
@@ -80,12 +90,20 @@ manifest_load() {
 			expect=UPSTREAM_TAG expect_after="the '# renovate:' comment"
 			continue
 		fi
+		if [[ $line =~ ^#[[:space:]]*renovate:[[:space:]]*datasource=github-releases[[:space:]]+depName=([^[:space:]]+)[[:space:]]*$ ]]; then
+			datasource=github-releases MANIFEST_DEP_NAME=${BASH_REMATCH[1]}
+			expect=UPSTREAM_TAG expect_after="the '# renovate:' comment"
+			continue
+		fi
 		if [[ -n $expect && ! $line =~ ^$expect= ]]; then
 			die "$path: $expect= must be the line right after $expect_after (Renovate's matcher requires it)"
 		fi
-		# Renovate matches the release tag and its source archive's digest
-		# together, so the digest line must follow the tag line.
-		if [[ $expect == UPSTREAM_TAG ]]; then
+		# Renovate matches the release tag and its digest (the source
+		# archive's, or the tag's commit) together, so the digest line must
+		# follow the tag line.
+		if [[ $expect == UPSTREAM_TAG && $datasource == github-releases ]]; then
+			expect=UPSTREAM_COMMIT expect_after=UPSTREAM_TAG=
+		elif [[ $expect == UPSTREAM_TAG ]]; then
 			expect=SOURCE_SHA256 expect_after=UPSTREAM_TAG=
 		else
 			expect=''
@@ -95,7 +113,7 @@ manifest_load() {
 		key=${BASH_REMATCH[1]} value=${BASH_REMATCH[2]}
 		# Values Renovate reads stay unquoted: its \S+ would capture quotes.
 		case $key in
-		DEBIAN_VERSION | UPSTREAM_TAG | SOURCE_SHA256) ;;
+		DEBIAN_VERSION | UPSTREAM_TAG | SOURCE_SHA256 | UPSTREAM_COMMIT) ;;
 		*) if [[ $value =~ ^\"(.*)\"$ ]]; then value=${BASH_REMATCH[1]}; fi ;;
 		esac
 		case $key in
@@ -103,6 +121,8 @@ manifest_load() {
 		DEBIAN_SNAPSHOT) MANIFEST_DEBIAN_SNAPSHOT=$value ;;
 		UPSTREAM_TAG) MANIFEST_UPSTREAM_TAG=$value ;;
 		SOURCE_SHA256) MANIFEST_SOURCE_SHA256=$value ;;
+		UPSTREAM_COMMIT) MANIFEST_UPSTREAM_COMMIT=$value ;;
+		GO_TOOLCHAIN) MANIFEST_GO_TOOLCHAIN=$value ;;
 		SOURCE) MANIFEST_SOURCE=$value ;;
 		PPA) MANIFEST_PPA=$value ;;
 		SERIES) series_raw=$value ;;
@@ -158,8 +178,30 @@ manifest_load() {
 		# A pre-release (1.0.0-rc.1) sorts before its release only with '~'.
 		MANIFEST_UPSTREAM_VERSION=${MANIFEST_RELEASE_VERSION//-/\~}
 		;;
-	*) die "$path: unsupported SOURCE '$MANIFEST_SOURCE' (supported: debian-backport, go-release)" ;;
+	go-upstream)
+		[[ $datasource == github-releases ]] ||
+			die "$path: missing '# renovate: datasource=github-releases depName=<owner>/<repo>' comment"
+		[[ $MANIFEST_DEP_NAME =~ $GITHUB_REPO_RE ]] || die "$path: invalid depName '$MANIFEST_DEP_NAME' (expected <owner>/<repo>)"
+		[[ $MANIFEST_UPSTREAM_TAG =~ $RELEASE_TAG_RE ]] || die "$path: invalid UPSTREAM_TAG '$MANIFEST_UPSTREAM_TAG'"
+		[[ $MANIFEST_UPSTREAM_COMMIT =~ $GIT_COMMIT_RE ]] ||
+			die "$path: invalid UPSTREAM_COMMIT '$MANIFEST_UPSTREAM_COMMIT' (expected the 40-digit commit the tag points to)"
+		[[ $MANIFEST_GO_TOOLCHAIN =~ $GO_TOOLCHAIN_RE ]] ||
+			die "$path: invalid GO_TOOLCHAIN '$MANIFEST_GO_TOOLCHAIN' (expected e.g. 1.26, for golang-1.26-go)"
+		[[ -z $MANIFEST_SOURCE_SHA256 ]] || die "$path: SOURCE_SHA256 is for SOURCE=go-release"
+		[[ -z $MANIFEST_DEBIAN_VERSION$MANIFEST_SOURCE_PACKAGE$MANIFEST_RUST_TOOLCHAIN && $MANIFEST_RUST_VENDOR == 0 ]] ||
+			die "$path: DEBIAN_VERSION, SOURCE_PACKAGE, RUST_VENDOR and RUST_TOOLCHAIN are for SOURCE=debian-backport"
+		[[ -z $ppa_revision$MANIFEST_DEBIAN_SNAPSHOT ]] ||
+			die "$path: PPA_REVISION and DEBIAN_SNAPSHOT are for SOURCE=debian-backport"
+		MANIFEST_REVISION=${revision:-1}
+		[[ $MANIFEST_REVISION =~ ^[1-9][0-9]*$ ]] || die "$path: invalid REVISION '$MANIFEST_REVISION'"
+		MANIFEST_SOURCE_PACKAGE=$MANIFEST_PACKAGE
+		MANIFEST_RELEASE_VERSION=${MANIFEST_UPSTREAM_TAG#v}
+		MANIFEST_UPSTREAM_VERSION=${MANIFEST_RELEASE_VERSION//-/\~}
+		;;
+	*) die "$path: unsupported SOURCE '$MANIFEST_SOURCE' (supported: debian-backport, go-release, go-upstream)" ;;
 	esac
+	[[ $MANIFEST_SOURCE == go-upstream || -z $MANIFEST_UPSTREAM_COMMIT$MANIFEST_GO_TOOLCHAIN ]] ||
+		die "$path: UPSTREAM_COMMIT and GO_TOOLCHAIN are for SOURCE=go-upstream"
 
 	[[ -n $MANIFEST_PPA && " $PPAS " == *" $MANIFEST_PPA "* ]] ||
 		die "$path: PPA must name one of this repository's PPAs ($PPAS), got '$MANIFEST_PPA'"
@@ -191,7 +233,7 @@ upstream_version() {
 # manifest_version SERIES_VERSION -> the loaded manifest's package version on
 # the series with that version (26.04):
 #   debian-backport: matches backportpackage, e.g. 3.5.3-1~bpo26.04.1~ppa1
-#   go-release:      e.g. 0.5.1-0ppa1~ubuntu26.04.1, as ppa:git-core/ppa
+#   go-release, go-upstream: e.g. 0.5.1-0ppa1~ubuntu26.04.1, as ppa:git-core/ppa
 #     versions git. The -0 revision says the packaging is not Debian's, so
 #     any package Debian or Ubuntu ships (-1) sorts above it. Launchpad
 #     accepts a version once per PPA across all series, hence the series
@@ -201,7 +243,7 @@ manifest_version() {
 	[[ $1 =~ ^[0-9]+\.[0-9]+$ ]] || die "invalid Ubuntu series version '$1'"
 	case $MANIFEST_SOURCE in
 	debian-backport) printf '%s~bpo%s.1%s\n' "$MANIFEST_DEBIAN_VERSION" "$1" "$MANIFEST_PPA_SUFFIX" ;;
-	go-release) printf '%s-0ppa%s~ubuntu%s.1\n' "$MANIFEST_UPSTREAM_VERSION" "$MANIFEST_REVISION" "$1" ;;
+	go-release | go-upstream) printf '%s-0ppa%s~ubuntu%s.1\n' "$MANIFEST_UPSTREAM_VERSION" "$MANIFEST_REVISION" "$1" ;;
 	*) die "manifest_version: no manifest loaded" ;;
 	esac
 }

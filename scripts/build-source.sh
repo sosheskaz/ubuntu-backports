@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Build an unsigned Ubuntu source package for PACKAGE: a backport from Debian
-# (SOURCE=debian-backport, here) or a Go program's release
-# (SOURCE=go-release, build-source-go.sh).
+# (SOURCE=debian-backport, here), a Go program's release
+# (SOURCE=go-release, build-source-go.sh), or a Go program's upstream tag
+# (SOURCE=go-upstream, build-source-go-upstream.sh).
 #
 # Usage: build-source.sh PACKAGE SERIES OUTDIR
 #
@@ -30,6 +31,9 @@ manifest_load "packages/$package.env"
 manifest_targets "$series"
 if [[ $MANIFEST_SOURCE == go-release ]]; then
 	exec scripts/build-source-go.sh "$package" "$series" "$outdir"
+fi
+if [[ $MANIFEST_SOURCE == go-upstream ]]; then
+	exec scripts/build-source-go-upstream.sh "$package" "$series" "$outdir"
 fi
 require_series_container "$series"
 changelog_identity

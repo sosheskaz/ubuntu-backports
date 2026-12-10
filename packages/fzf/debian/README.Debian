@@ -1,0 +1,30 @@
+fzf for Debian and Ubuntu
+=========================
+
+Shell integration
+-----------------
+
+Add one line to your shell's configuration file:
+
+ * bash (~/.bashrc):   eval "$(fzf --bash)"
+ * zsh (~/.zshrc):     source <(fzf --zsh)
+ * fish (~/.config/fish/config.fish):   fzf --fish | source
+
+The scripts these print are also installed in /usr/share/doc/fzf/examples/
+(key-bindings.* and completion.*), for sourcing directly. fish can load the
+key bindings without its config file too: they are installed as the function
+fzf_key_bindings in /usr/share/fish/vendor_functions.d/, so
+
+   echo fzf_key_bindings > ~/.config/fish/functions/fish_user_key_bindings.fish
+
+enables them.
+
+Vim
+---
+
+Add to your vimrc:
+
+   source /usr/share/doc/fzf/examples/fzf.vim
+
+or add /usr/share/doc/fzf/examples to Vim's 'runtimepath', which holds
+plugin/fzf.vim. See README-VIM.md.gz in this directory.

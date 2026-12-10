@@ -4,7 +4,7 @@ Automated Ubuntu packages, published through two Launchpad PPAs:
 
 | PPA | What it carries |
 |---|---|
-| [`ppa:sosheskaz/backports`](https://launchpad.net/~sosheskaz/+archive/ubuntu/backports) | Selected packages backported from Debian, with Debian's packaging unmodified. |
+| [`ppa:sosheskaz/backports`](https://launchpad.net/~sosheskaz/+archive/ubuntu/backports) | Newer versions of selected packages Ubuntu ships: backported from Debian with Debian's packaging, or, where Debian's doesn't build, built from upstream releases. |
 | [`ppa:sosheskaz/ppa`](https://launchpad.net/~sosheskaz/+archive/ubuntu/ppa) | Software I write, built from its GitHub releases. |
 
 When Debian or an upstream project publishes a new version of a tracked
@@ -20,6 +20,7 @@ publishes the binaries.
 | [golang-1.27](packages/golang-1.27.env) | `forky` (testing) | `resolute` (26.04) | Go 1.27 toolchain (`/usr/lib/go-1.27/bin/go`); `resolute` has Go 1.26. `ppa:sosheskaz/ppa` builds with it. |
 | [htop](packages/htop.env) | `forky` (testing) | `resolute` (26.04) | 3.5.x adds the `CONTAINER` column, the `DiskIORate` meter and `show_cpu_smt_labels` |
 | [dust](packages/dust.env) (`du-dust`) | `forky` (testing) | `resolute` (26.04) | Newer than resolute's 1.2.4; built from vendored crates (see [Rust packages](#rust-packages)) |
+| [fzf](packages/fzf.env) | upstream ([junegunn/fzf](https://github.com/junegunn/fzf)) | `resolute` (26.04) | Newer than resolute's 0.67.0; built from upstream releases, since Debian's packaging needs tools resolute lacks (see [Go programs from upstream](#go-programs-from-upstream)) |
 
 ### `ppa:sosheskaz/ppa`
 
@@ -114,7 +115,8 @@ For a packaging fix whose Debian source has left the live suite, set
 that contains the exact source version. APT uses it only when the live suite
 lacks that version and still verifies Debian's signature and file hashes.
 
-Programs in `ppa:sosheskaz/ppa` are versioned
+Programs in `ppa:sosheskaz/ppa`, and [Go programs built from
+upstream](#go-programs-from-upstream) in `ppa:sosheskaz/backports`, are versioned
 `<release>-0ppa<revision>~ubuntu<series version>.1`, for example
 `0.5.1-0ppa1~ubuntu26.04.1`, as [`ppa:git-core/ppa`](https://launchpad.net/~git-core/+archive/ubuntu/ppa)
 versions git. The `-0` revision marks packaging that isn't Debian's, so a
@@ -153,7 +155,9 @@ Open a pull request. CI builds and smoke-tests the new package, and merging
 uploads it. Nothing else needs to change.
 
 Debian's packaging is used unmodified, except that Rust packages can opt in to
-building from vendored crates (below). If a package doesn't build on the
+building from vendored crates (below). A Go program whose Debian packaging
+can't be backported at all can instead be built from its upstream releases
+([below](#go-programs-from-upstream)). If a package doesn't build on the
 target series, the pull request fails; fixing it needs a decision about
 carrying patches, which this repository doesn't do yet.
 
@@ -266,11 +270,52 @@ links (from the toolchain's `copyright`, under
 the PPAs don't have yet, the build fails and says which; add it as a Debian
 backport (`packages/golang-1.N.env`) first.
 
+## Go programs from upstream
+
+When Debian's packaging of a Go program can't be backported (fzf's needs
+debhelper 14 and dh-go, which `resolute` lacks), the backports PPA can
+build it from the upstream project's release tags instead, with packaging
+from this repository:
+
+```sh
+# renovate: datasource=github-releases depName=<owner>/<repo>
+UPSTREAM_TAG=<release tag, e.g. v0.75.0>
+UPSTREAM_COMMIT=<the 40-digit commit the tag points to>
+SOURCE=go-upstream
+PPA=backports
+SERIES="resolute"
+GO_TOOLCHAIN=1.26
+```
+
+- The three lines after the comment must stay together and unquoted;
+  Renovate updates the tag and its commit together. For an annotated tag,
+  the commit is `git ls-remote https://github.com/<owner>/<repo>
+  'refs/tags/<tag>^{}'`. The build fetches the tag and fails if it points
+  anywhere else, so a moved tag can't change what a version contains.
+- `GO_TOOLCHAIN` picks the series' `golang-1.N-go` to build with. It must
+  be at least the Go version in `go.mod`'s `go` directive, which is only
+  the module's minimum.
+- The tag's tree becomes `<name>_<version>.orig.tar.gz` (`git archive`),
+  and its modules, vendored with that toolchain and checked against
+  `go.sum`, become `<name>_<version>.orig-vendor.tar.xz`. Both are made
+  deterministically, and, as for [Rust packages](#rust-packages), a later
+  upload of the same version reuses the PPA's published bytes or fails if
+  the contents differ.
+- Packaging goes in `packages/<name>/debian/`, over the shared files in
+  [`packaging/go`](packaging/go/debian), as for [a Go program](#packaging-a-go-program).
+  A program that doesn't fit the shared `rules` ships its own, like
+  [fzf's](packages/fzf/debian/rules); `debian/go.mk` gives it the toolchain,
+  the release version and `GO_UPSTREAM_COMMIT`.
+- Versions follow `ppa:sosheskaz/ppa`'s scheme
+  (`<release>-0ppa<revision>~ubuntu<series version>.1`, see [Versions](#versions)),
+  so Ubuntu's or Debian's own package of the same release sorts above it.
+  Renovate's pull requests for these wait out the usual soak period.
+
 ## How it works
 
 | Piece | What it does |
 |---|---|
-| [`.github/renovate.json5`](.github/renovate.json5) | Tracks each manifest (Debian backports with the `deb` datasource, Go programs with `github-release-attachments`) and opens one PR per package. On PRs, `renovate.yml` checks that the PR's own config tracks every manifest. |
+| [`.github/renovate.json5`](.github/renovate.json5) | Tracks each manifest (Debian backports with the `deb` datasource, Go programs with `github-release-attachments`, or `github-releases` when built from upstream tags) and opens one PR per package. On PRs, `renovate.yml` checks that the PR's own config tracks every manifest. |
 | [`build.yml`](.github/workflows/build.yml) | On every PR and push: plans the changed packages, then in an `ubuntu:<series>` container on amd64 and arm64 builds the source package unsigned (a Debian backport with `backportpackage`, vendoring crates for [Rust packages](#rust-packages); a Go program from its release, with [`packaging/go`](packaging/go/debian)), builds binaries and smoke-tests them. It also rehearses signing and `dput` with a throwaway key. It uses no secrets. `build-result` is the single required check. |
 | [`upload.yml`](.github/workflows/upload.yml) | On merge to `main` (or manually, for one package): skips versions the package's PPA already has, builds the source package without the key, then signs it, runs `dput` in the `launchpad` environment, and waits (up to 30 minutes) for Launchpad to accept the upload, since Launchpad accepts or rejects uploads after the transfer. |
 | [`ppa-release.yml`](.github/workflows/ppa-release.yml) | Every six hours and on request: checks each backport's exact version on Launchpad and installs it from the signed PPA in a clean Ubuntu container on amd64 and arm64. |
