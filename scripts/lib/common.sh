@@ -129,33 +129,47 @@ readonly LP_API=https://api.launchpad.net/devel
 readonly LP_TRANSIENT=75
 
 # lp_get URL [curl args...] -> response body on stdout. Each request is
-# bounded so a hung connection cannot outlast a caller's deadline.
+# bounded so a hung connection cannot outlast a caller's deadline. Launchpad
+# sometimes hangs on a request it answers at once when asked again, so a
+# timeout, network error, 429 or 5xx is retried after each delay in
+# LP_RETRY_DELAYS (seconds, default "5 15") before giving up. One call can
+# so take about two minutes, and ppa-published.sh's wait can end that much
+# past its deadline.
 # Returns 0, LP_TRANSIENT, or 44 for HTTP 404; other HTTP errors die.
 lp_get() {
-	local body status
+	local body status attempt=0 delays d
+	read -r -a delays <<<"${LP_RETRY_DELAYS-5 15}"
+	for d in "${delays[@]}"; do
+		[[ $d =~ ^[0-9]+$ ]] || die "LP_RETRY_DELAYS must be whole seconds, not '$d'"
+	done
 	body=$(mktemp)
-	# Anonymous API answers are cached in front of Launchpad; without no-cache
-	# a poll can get the answer from before an upload for many minutes.
-	if ! status=$(curl --silent --show-error --connect-timeout 10 --max-time 30 \
-		--header 'Cache-Control: no-cache' \
-		--output "$body" --write-out '%{http_code}' --get "$@"); then
-		log "Launchpad API request failed (network error or timeout)"
-		rm -f -- "$body"
-		return "$LP_TRANSIENT"
-	fi
-	case $status in
-	200) cat -- "$body" && rm -f -- "$body" ;;
-	404) rm -f -- "$body" && return 44 ;;
-	429 | 5??)
-		log "Launchpad API returned HTTP $status"
-		rm -f -- "$body"
-		return "$LP_TRANSIENT"
-		;;
-	*)
-		rm -f -- "$body"
-		die "Launchpad API returned HTTP $status"
-		;;
-	esac
+	while :; do
+		# Anonymous API answers are cached in front of Launchpad; without
+		# no-cache a poll can get the answer from before an upload for many
+		# minutes.
+		if ! status=$(curl --silent --show-error --connect-timeout 10 --max-time 30 \
+			--header 'Cache-Control: no-cache' \
+			--output "$body" --write-out '%{http_code}' --get "$@"); then
+			log "Launchpad API request failed (network error or timeout)"
+		else
+			case $status in
+			200) cat -- "$body" && rm -f -- "$body" && return 0 ;;
+			404) rm -f -- "$body" && return 44 ;;
+			429 | 5??) log "Launchpad API returned HTTP $status" ;;
+			*)
+				rm -f -- "$body"
+				die "Launchpad API returned HTTP $status"
+				;;
+			esac
+		fi
+		if ((attempt == ${#delays[@]})); then
+			rm -f -- "$body"
+			return "$LP_TRANSIENT"
+		fi
+		log "asking Launchpad again in ${delays[attempt]}s"
+		sleep "${delays[attempt]}"
+		attempt=$((attempt + 1))
+	done
 }
 
 # series_version SERIES -> e.g. 26.04. Asks Launchpad, as backportpackage
