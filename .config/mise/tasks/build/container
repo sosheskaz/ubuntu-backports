@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+#MISE description="Build and smoke-test a package in an ubuntu:<series> container, as build.yml's build job does"
+# Usage: mise run build:container PACKAGE [SERIES]
+# SERIES defaults to the manifest's first. The source and binary packages are
+# copied to out/PACKAGE-SERIES/, also when a step fails.
+# Environment: DEBFULLNAME and DEBEMAIL (default: git's user.name and
+# user.email); LP_USER and PPA_NAME, if set, as build.yml passes them.
+set -euo pipefail
+# shellcheck source=../../lib/container.sh
+. "$(dirname "$0")/../../lib/container.sh"
+
+usage='usage: mise run build:container PACKAGE [SERIES]'
+package=${1:?$usage}
+(($# <= 2)) || { echo "$usage" >&2 && exit 2; }
+[[ $package =~ ^[a-z0-9][a-z0-9.+-]*$ && -f packages/$package.env ]] || {
+	echo "no manifest packages/$package.env" >&2
+	exit 2
+}
+series=${2:-$(sed -n 's/^SERIES="\{0,1\}\([^" ]*\).*/\1/p' "packages/$package.env" | head -n 1)}
+[[ $series =~ ^[a-z]+$ ]] || { echo "invalid series '$series'" >&2 && exit 2; }
+runtime=$(container_runtime)
+
+out="out/$package-$series"
+rm -rf -- "$out"
+mkdir -p "$out"
+env=(-e "PACKAGE=$package" -e "SERIES=$series"
+	-e "DEBFULLNAME=${DEBFULLNAME:-$(git config user.name)}"
+	-e "DEBEMAIL=${DEBEMAIL:-$(git config user.email)}")
+for var in LP_USER PPA_NAME; do
+	if [[ -n ${!var:-} ]]; then env+=(-e "$var=${!var}"); fi
+done
+
+# As root in the stock image, like the build job; only out/ is mounted.
+git_files_tar |
+	"$runtime" run --rm -i "${env[@]}" -v "$PWD/$out:/out" "ubuntu:$series" bash -c '
+		mkdir /work && cd /work && tar -x --no-same-owner -f - || exit
+		rc=0
+		scripts/setup-builder.sh build &&
+			scripts/build-source.sh "$PACKAGE" "$SERIES" out/source &&
+			scripts/build-binary.sh out/source out/debs &&
+			scripts/smoke-test.sh "$PACKAGE" out/debs || rc=$?
+		if [[ -d out ]]; then cp -R out/. /out/; fi
+		exit "$rc"'
+echo "packages in $out" >&2
