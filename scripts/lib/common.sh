@@ -172,13 +172,19 @@ lp_get() {
 	done
 }
 
-# series_version SERIES -> e.g. 26.04. Asks Launchpad, as backportpackage
-# does, so any series works without a matching distro-info-data on the host.
+# series_version SERIES -> e.g. 26.04. On Ubuntu SERIES itself, as in CI's
+# ubuntu:SERIES containers, os-release has it and Launchpad needn't be up.
+# Elsewhere it asks Launchpad, as backportpackage does, so any series works
+# without a matching distro-info-data on the host.
 # Assign the result before using it (v=$(series_version ...)); passing
 # $(series_version ...) straight into another command would hide a failure.
 series_version() {
 	local json v rc=0
 	[[ $1 =~ $SERIES_RE ]] || die "invalid series '$1'"
+	if v=$(os_release_version "$1"); then
+		printf '%s\n' "$v"
+		return 0
+	fi
 	json=$(lp_get "$LP_API/ubuntu/$1") || rc=$?
 	case $rc in
 	0) ;;
@@ -191,6 +197,24 @@ series_version() {
 	fi
 	[[ $v =~ ^[0-9]+\.[0-9]+$ ]] || die "Launchpad returned unexpected version '$v' for series '$1'"
 	printf '%s\n' "$v"
+}
+
+# os_release_version SERIES -> this machine's VERSION_ID, if it runs Ubuntu
+# SERIES; fails otherwise. ID must be ubuntu: a derivative can reuse Ubuntu's
+# codename with its own version number. OS_RELEASE_FILE overrides the file.
+os_release_version() {
+	local key value id='' codename='' version=''
+	[[ -r ${OS_RELEASE_FILE:-/etc/os-release} ]] || return 1
+	while IFS='=' read -r key value; do
+		value=${value#\"} value=${value%\"}
+		case $key in
+		ID) id=$value ;;
+		VERSION_CODENAME) codename=$value ;;
+		VERSION_ID) version=$value ;;
+		esac
+	done <"${OS_RELEASE_FILE:-/etc/os-release}"
+	[[ $id == ubuntu && $codename == "$1" && $version =~ ^[0-9]+\.[0-9]+$ ]] || return 1
+	printf '%s\n' "$version"
 }
 
 # manifest_targets SERIES: fail unless the loaded manifest lists SERIES.

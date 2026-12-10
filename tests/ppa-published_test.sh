@@ -41,6 +41,40 @@ published=true" "$out"
 	assert_eq 3 "$(calls ppa)"
 }
 
+example_on_the_series_own_image_the_version_comes_from_os_release() {
+	new_ppa
+	on_ubuntu resolute 26.04
+	respond series "exit 28"
+	respond ppa "http 200 $PENDING"
+	check htop resolute
+	assert_eq 0 "$status"
+	assert_eq "version=$VERSION
+published=true" "$out"
+	assert_eq 0 "$(calls series)"
+}
+
+# --- The series version: os-release when it matches, otherwise Launchpad -----
+
+test_another_series_os_release_asks_launchpad() {
+	new_ppa
+	on_ubuntu noble 24.04
+	respond ppa "http 200 $PENDING"
+	check htop resolute
+	assert_eq 0 "$status"
+	assert_contains "version=$VERSION" "$out"
+	assert_eq 1 "$(calls series)"
+}
+
+test_a_derivative_reusing_the_codename_asks_launchpad() {
+	new_ppa
+	printf '%s\n' 'ID=example' 'ID_LIKE=ubuntu' 'VERSION_ID="3.2"' 'VERSION_CODENAME=resolute' >"$OS_RELEASE_FILE"
+	respond ppa "http 200 $PENDING"
+	check htop resolute
+	assert_eq 0 "$status"
+	assert_contains "version=$VERSION" "$out"
+	assert_eq 1 "$(calls series)"
+}
+
 # --- Transient failures are retried until the deadline ------------------------
 
 test_wait_retries_transient_ppa_errors() {
@@ -216,6 +250,9 @@ new_ppa() {
 	write_fake_curl
 	export PATH="$scratch/bin:$PATH" FAKE_DIR="$scratch/fake" PPA_POLL_INTERVAL=1 LP_RETRY_DELAYS='0 0'
 	export LP_USER=sosheskaz PPA_NAME=backports GITHUB_OUTPUT="$scratch/github_output"
+	# No os-release by default, so the series lookup goes to the fake Launchpad
+	# even where the tests themselves run on Ubuntu.
+	export OS_RELEASE_FILE="$scratch/os-release"
 	: >"$GITHUB_OUTPUT"
 }
 
@@ -230,6 +267,12 @@ respond() {
 }
 
 calls() { grep -cx "$1" fake/calls || true; }
+
+# on_ubuntu SERIES VERSION: the machine running the check is Ubuntu SERIES.
+on_ubuntu() {
+	printf '%s\n' 'NAME="Ubuntu"' "VERSION_ID=\"$2\"" 'ID=ubuntu' 'ID_LIKE=debian' \
+		"VERSION_CODENAME=$1" "UBUNTU_CODENAME=$1" >"$OS_RELEASE_FILE"
+}
 
 write_fake_curl() {
 	cat >bin/curl <<'EOF'
