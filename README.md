@@ -235,7 +235,9 @@ program the same way: offline from `vendor/`, with the exact toolchain
 `go.mod` names, as a static binary with the version injected into
 `<module>/internal/version.version`; it also runs `go test`, installs bash,
 zsh and fish completions from the program's cobra `completion` command, and
-ships the vendored modules' license files. If `go.mod` needs a Go release
+ships the license files of the vendored modules and of the Go runtime it
+links (from the toolchain's `copyright`, under
+`/usr/share/doc/<name>/go/`). If `go.mod` needs a Go release
 the PPAs don't have yet, the build fails and says which; add it as a Debian
 backport (`packages/golang-1.N.env`) first.
 

@@ -7,7 +7,8 @@
 # dpkg reports it installed at that version. Vendored Rust packages
 # (RUST_VENDOR=1) must also embed their crate list in every executable and
 # ship the Cargo.lock they were built from, and RUST_TOOLCHAIN must be the
-# rustc that built them. If packages/PACKAGE.smoke.sh exists, it runs
+# rustc that built them. Go release packages (SOURCE=go-release) must ship
+# the Go runtime's license. If packages/PACKAGE.smoke.sh exists, it runs
 # afterwards with PACKAGE, UPSTREAM_VERSION (the upstream release's own
 # version string) and PACKAGE_VERSION set, and for SOURCE=debian-backport
 # also DEBIAN_VERSION and BACKPORT_VERSION.
@@ -77,6 +78,24 @@ if ((MANIFEST_RUST_VENDOR)); then
 	fi
 	[[ -z $MANIFEST_RUST_TOOLCHAIN ]] || ((toolchain_recorded)) ||
 		die "no package records rustc-$MANIFEST_RUST_TOOLCHAIN in Static-Built-Using; the build used another rustc"
+fi
+
+# A go-release binary links the Go runtime statically, and Go's license asks
+# binary redistributions to carry its notice and terms. Read the .deb, as
+# above: the container may skip /usr/share/doc when installing.
+if [[ $MANIFEST_SOURCE == go-release ]]; then
+	for deb in "${debs[@]}"; do
+		name=$(dpkg-deb --field "$deb" Package)
+		contents=$(mktemp -d)
+		dpkg-deb --extract "$deb" "$contents"
+		f=usr/share/doc/$name/go/copyright
+		[[ -f $contents/$f ]] || die "$(basename "$deb") does not ship /$f, the Go runtime's license"
+		if ! grep -q 'Copyright.*The Go Authors' "$contents/$f" ||
+			! grep -q 'Redistribution and use in source and binary forms' "$contents/$f"; then
+			die "/$f in $(basename "$deb") lacks the Go license's notice or terms"
+		fi
+		log "$(basename "$deb") ships the Go runtime's license at /$f"
+	done
 fi
 
 hook="packages/$package.smoke.sh"

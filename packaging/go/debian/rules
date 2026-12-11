@@ -63,6 +63,11 @@ override_dh_auto_install:
 	cd vendor && find . -type f ! -name '*.go' \( -iname 'LICENSE*' -o -iname 'LICENCE*' \
 		-o -iname 'COPYING*' -o -iname 'NOTICE*' \) \
 		-exec install -D -m 0644 {} '$(DESTDIR)/usr/share/doc/$(BINARY)/vendor/{}' \;
+	# So are the Go runtime and standard library, whose BSD license asks
+	# binary redistributions to carry its notice. Debian's toolchain packages
+	# drop Go's LICENSE file and keep its terms in their copyright file.
+	install -D -m 0644 '/usr/share/doc/$(GO_TOOLCHAIN_PACKAGE)/copyright' \
+		'$(DESTDIR)/usr/share/doc/$(BINARY)/go/copyright'
 
 override_dh_auto_clean:
 	rm -rf '$(BUILD)'
