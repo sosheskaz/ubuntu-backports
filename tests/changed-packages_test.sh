@@ -118,6 +118,21 @@ test_packaging_change_rebuilds_its_package() {
 		"$(scripts/changed-packages.sh --base main)"
 }
 
+# The manifest stays, so the build must run and fail on the missing file
+# rather than pass by building nothing.
+test_deleted_packaging_file_rebuilds_its_package() {
+	new_repo
+	add_manifest htop resolute
+	add_go_manifest swys resolute
+	commit "initial"
+	git switch -q -c drop-control
+	git rm -q packages/swys/debian/control
+	commit "drop control"
+
+	assert_eq '{"include":[{"package":"swys","series":"resolute","ppa":"ppa"}]}' \
+		"$(scripts/changed-packages.sh --base main)"
+}
+
 test_pipeline_change_rebuilds_everything_only_when_requested() {
 	new_repo
 	add_manifest htop resolute
