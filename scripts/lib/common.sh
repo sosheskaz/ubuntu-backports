@@ -147,7 +147,7 @@ manifest_load() {
 		[[ -z $MANIFEST_DEBIAN_SNAPSHOT || $MANIFEST_DEBIAN_SNAPSHOT =~ ^[0-9]{8}T[0-9]{6}Z$ ]] ||
 			die "$path: DEBIAN_SNAPSHOT must be a UTC timestamp (YYYYMMDDTHHMMSSZ)"
 		[[ -z $MANIFEST_UPSTREAM_TAG$MANIFEST_SOURCE_SHA256$revision ]] ||
-			die "$path: UPSTREAM_TAG, SOURCE_SHA256 and REVISION are for SOURCE=go-release"
+			die "$path: UPSTREAM_TAG, SOURCE_SHA256 and REVISION are for SOURCE=go-release or go-upstream"
 		: "${MANIFEST_SOURCE_PACKAGE:=$MANIFEST_DEP_NAME}"
 		[[ $MANIFEST_SOURCE_PACKAGE =~ $PACKAGE_NAME_RE ]] || die "$path: invalid SOURCE_PACKAGE '$MANIFEST_SOURCE_PACKAGE'"
 		[[ $MANIFEST_RUST_VENDOR == [01] ]] || die "$path: RUST_VENDOR must be 0 or 1, not '$MANIFEST_RUST_VENDOR'"
@@ -509,18 +509,51 @@ ppa_file_sha256() {
 	done
 }
 
+# unpack_tarball TARBALL DIR: extract TARBALL to the new directory DIR, as
+# dpkg-source extracts an orig tarball: a lone top-level directory, whatever
+# its name, becomes DIR; otherwise DIR holds the top-level entries. Tarballs
+# made elsewhere name that directory differently (Debian's fzf origs, from
+# GitHub's API, use junegunn-fzf-<commit>/).
+unpack_tarball() {
+	local tarball=$1 dir=$2 tmp roots
+	tmp=$(mktemp -d "$(dirname "$dir")/.unpack.XXXXXX")
+	tar -xf "$tarball" -C "$tmp" --no-same-owner || die "could not unpack $(basename "$tarball")"
+	mapfile -t roots < <(find "$tmp" -mindepth 1 -maxdepth 1)
+	if ((${#roots[@]} == 1)) && [[ -d ${roots[0]} && ! -L ${roots[0]} ]]; then
+		mv -- "${roots[0]}" "$dir"
+		rmdir -- "$tmp"
+	else
+		mv -- "$tmp" "$dir"
+	fi
+}
+
+# archive_file URL OUTPUT: fetch an archive's +files/NAME URL to OUTPUT and
+# print the HTTP status. Launchpad serves it from Archive.getFileByName, the
+# lookup the upload checks use, and redirects to the librarian for a file
+# the archive has; 404 means it has none (lib/lp/services/librarian/
+# browser.py, FileNavigationMixin.traverse_files).
+archive_file() {
+	curl --silent --show-error --location --connect-timeout 10 --max-time 600 \
+		--retry 3 --header 'Cache-Control: no-cache' \
+		--output "$2" --write-out '%{http_code}' "$1"
+}
+
 # reuse_published_orig LP_USER PPA TARBALL TREE
-# TARBALL is an orig component tarball generated here, holding the directory
-# TREE (e.g. rust-vendor). Launchpad accepts a file name once per archive and
-# rejects a later upload whose file of the same name has other bytes. If the
-# PPA already has TARBALL's name (an earlier Debian revision of the same
-# upstream version), replace TARBALL with the published bytes when they hold
-# the same files, and fail now when they don't, rather than at upload.
+# TARBALL is an orig tarball (or component) generated here, holding the
+# directory TREE (e.g. rust-vendor). Launchpad accepts a file name once per
+# archive and rejects a later upload whose file of the same name has other
+# bytes. For an orig tarball it looks in the PPA, then in Ubuntu's primary
+# archive, and the first that has the name decides (lib/lp/archiveuploader/
+# dscfile.py, DSCFile._getFileByName). So when the PPA has TARBALL's name
+# (an earlier upload of the same upstream version), or else Ubuntu does (a
+# package Ubuntu has at this upstream version), replace TARBALL with those
+# bytes when they hold the same files, and fail now when they don't, rather
+# than at upload.
 reuse_published_orig() {
-	local lp_user=$1 ppa=$2 tarball=$3 tree=$4 name url published status extracted here there
+	local lp_user=$1 ppa=$2 tarball=$3 tree=$4 name where published status extracted here there
 	local recorded rc=0
 	name=$(basename "$tarball")
-	# The vendor tarball is deterministic, so the usual case (a rebuild of what
+	# The tarballs are deterministic, so the usual case (a rebuild of what
 	# the PPA has) is settled by checksum, without needing Launchpad's file
 	# server, which can fail for a while.
 	recorded=$(ppa_file_sha256 "$lp_user" "$ppa" "$name") || rc=$?
@@ -531,42 +564,41 @@ reuse_published_orig() {
 		log "ppa:$lp_user/$ppa already has $name with the same bytes"
 		return 0
 	fi
-	url="https://launchpad.net/~$lp_user/+archive/ubuntu/$ppa/+files/$name"
+	where="ppa:$lp_user/$ppa"
 	published=$(mktemp)
-	# +files/ redirects to the librarian for a file the archive has, else 404.
-	if ! status=$(curl --silent --show-error --location --connect-timeout 10 --max-time 600 \
-		--retry 3 --header 'Cache-Control: no-cache' \
-		--output "$published" --write-out '%{http_code}' "$url"); then
-		die "could not check ppa:$lp_user/$ppa for $name"
+	status=$(archive_file "https://launchpad.net/~$lp_user/+archive/ubuntu/$ppa/+files/$name" "$published") ||
+		die "could not check $where for $name"
+	if [[ $status == 404 && -n $recorded ]]; then
+		die "Launchpad has $name with other bytes but did not serve it (HTTP 404), so its contents cannot be compared; run again later"
 	fi
-	case $status in
-	404)
-		rm -f -- "$published"
-		if [[ -n $recorded ]]; then
-			die "Launchpad has $name with other bytes but did not serve it (HTTP 404), so its contents cannot be compared; run again later"
+	if [[ $status == 404 ]]; then
+		where="Ubuntu's primary archive"
+		status=$(archive_file "https://launchpad.net/ubuntu/+archive/primary/+files/$name" "$published") ||
+			die "could not check $where for $name"
+		if [[ $status == 404 ]]; then
+			rm -f -- "$published"
+			log "neither ppa:$lp_user/$ppa nor $where has $name yet; using the one built here"
+			return 0
 		fi
-		log "ppa:$lp_user/$ppa has no $name yet; using the one built here"
-		return 0
-		;;
-	200) ;;
-	*) die "checking ppa:$lp_user/$ppa for $name: HTTP $status${recorded:+ (Launchpad has it with other bytes, so it must be compared; run again later)}" ;;
-	esac
+	fi
+	[[ $status == 200 ]] ||
+		die "checking $where for $name: HTTP $status${recorded:+ (Launchpad has it with other bytes, so it must be compared; run again later)}"
 	extracted=$(mktemp -d)
-	tar -xf "$published" -C "$extracted"
-	if ! diff -r -- "$tree" "$extracted/$(basename "$tree")" >&2; then
-		die "ppa:$lp_user/$ppa already has $name with different contents, and Launchpad would reject this upload: the vendored crates for this upstream version changed (see the diff above)."
+	unpack_tarball "$published" "$extracted/tree"
+	if ! diff -r -- "$tree" "$extracted/tree" >&2; then
+		die "$where already has $name with different contents, and Launchpad would reject this upload: the same file name must hold the same bytes (see the diff above)."
 	fi
 	# diff -r ignores modes. Launchpad allows only these bytes, so a mode
 	# difference cannot be fixed here; name it in case the build then fails
 	# with "Permission denied".
 	here=$(cd "$tree" && find . -type f -perm -100 | sort)
-	there=$(cd "$extracted/$(basename "$tree")" && find . -type f -perm -100 | sort)
+	there=$(cd "$extracted/tree" && find . -type f -perm -100 | sort)
 	if [[ $here != "$there" ]]; then
-		log "warning: executable bits differ from ppa:$lp_user/$ppa's $name, which is what builds:"
+		log "warning: executable bits differ from $where's $name, which is what builds:"
 		diff <(printf '%s\n' "$here") <(printf '%s\n' "$there") |
-			sed -n 's/^< /  executable here only: /p; s/^> /  executable in the PPA only: /p' >&2 || true
+			sed -n "s|^< |  executable here only: |p; s|^> |  executable in $where only: |p" >&2 || true
 	fi
 	cp -- "$published" "$tarball"
 	rm -rf -- "$published" "$extracted"
-	log "reusing $name from ppa:$lp_user/$ppa (same contents)"
+	log "reusing $name from $where (same contents)"
 }

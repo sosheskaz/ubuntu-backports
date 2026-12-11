@@ -159,7 +159,66 @@ example_a_rebuild_of_the_ppa_tarball_is_matched_by_checksum_without_downloading_
 	assert_eq 0 "$(grep -c '/+files/' fake/calls || true)"
 }
 
+example_an_orig_tarball_ubuntu_already_has_is_reused_from_its_archive() {
+	new_scratch
+	new_fake_launchpad
+	write_crate rust-vendor/clap 4.6.7 1.85
+	tar -czf foo_1.0.orig.tar.gz rust-vendor
+	# Ubuntu has foo 1.0 too, in a tarball made by other tools: other bytes
+	# and another top-level directory, but the same files.
+	mkdir elsewhere && cp -R rust-vendor elsewhere/upstream-foo-1a2b3c4
+	tar -C elsewhere -czf ubuntu.tar.gz upstream-foo-1a2b3c4
+	ubuntu_publishes ubuntu.tar.gz foo_1.0.orig.tar.gz
+
+	reuse foo_1.0.orig.tar.gz
+
+	# Launchpad looks in the PPA, then in Ubuntu, and would refuse other bytes.
+	cmp -s ubuntu.tar.gz foo_1.0.orig.tar.gz
+	assert_eq 'https://launchpad.net/~sosheskaz/+archive/ubuntu/backports/+files/foo_1.0.orig.tar.gz
+https://launchpad.net/ubuntu/+archive/primary/+files/foo_1.0.orig.tar.gz' "$(grep '/+files/' fake/calls)"
+}
+
 # --- Refusals ------------------------------------------------------------------
+
+test_an_orig_tarball_ubuntu_has_with_other_files_fails_before_upload() {
+	new_scratch
+	new_fake_launchpad
+	write_crate rust-vendor/clap 4.6.7 1.85
+	tar -czf foo_1.0.orig.tar.gz rust-vendor
+	mkdir elsewhere && write_crate elsewhere/rust-vendor/clap 4.6.8 1.85
+	tar -C elsewhere -czf ubuntu.tar.gz rust-vendor
+	ubuntu_publishes ubuntu.tar.gz foo_1.0.orig.tar.gz
+
+	assert_fails "Ubuntu's primary archive already has foo_1.0.orig.tar.gz with different contents" \
+		reuse foo_1.0.orig.tar.gz
+}
+
+test_the_ppas_tarball_decides_even_when_ubuntu_has_another() {
+	new_scratch
+	new_fake_launchpad
+	write_crate rust-vendor/clap 4.6.7 1.85
+	tar -czf foo_1.0.orig.tar.gz rust-vendor
+	mkdir published && cp -R rust-vendor published/ && touch published/rust-vendor/clap/Cargo.toml
+	tar -C published -cf - rust-vendor | gzip -1 >published.tar.gz
+	ppa_publishes published.tar.gz foo_1.0.orig.tar.gz
+	mkdir elsewhere && write_crate elsewhere/rust-vendor/clap 4.6.8 1.85
+	tar -C elsewhere -czf ubuntu.tar.gz rust-vendor
+	ubuntu_publishes ubuntu.tar.gz foo_1.0.orig.tar.gz
+
+	reuse foo_1.0.orig.tar.gz
+	cmp -s published.tar.gz foo_1.0.orig.tar.gz
+	assert_eq 0 "$(grep -c '/ubuntu/+archive/primary/' fake/calls || true)"
+}
+
+test_ubuntu_archive_errors_are_not_treated_as_absence() {
+	new_scratch
+	new_fake_launchpad
+	write_crate rust-vendor/clap 4.6.7 1.85
+	tar -czf foo_1.0.orig.tar.gz rust-vendor
+	echo 500 >fake/primary_status
+
+	assert_fails "checking Ubuntu's primary archive for foo_1.0.orig.tar.gz: HTTP 500" reuse foo_1.0.orig.tar.gz
+}
 
 test_ppa_tarball_with_other_crates_fails_before_upload() {
 	new_scratch
@@ -486,7 +545,7 @@ write_root_manifest() {
 # of the API, a request without Cache-Control: no-cache gets the first
 # successful answer to that URL again.
 new_fake_launchpad() {
-	mkdir -p bin fake/files fake/recorded fake/cache
+	mkdir -p bin fake/files fake/primary fake/recorded fake/cache
 	: >fake/calls
 	cat >bin/curl <<'EOF'
 #!/usr/bin/env bash
@@ -504,9 +563,11 @@ while (($#)); do
 done
 echo "${op:+$op }$url" >>"$FAKE_DIR/calls"
 if [[ -z $op ]]; then
-	file="$FAKE_DIR/files/${url##*/}"
-	if [[ -f $FAKE_DIR/files_status ]]; then
-		: >"$out" && cat "$FAKE_DIR/files_status"
+	store=files
+	[[ $url == https://launchpad.net/ubuntu/+archive/primary/+files/* ]] && store=primary
+	file="$FAKE_DIR/$store/${url##*/}"
+	if [[ -f $FAKE_DIR/${store}_status ]]; then
+		: >"$out" && cat "$FAKE_DIR/${store}_status"
 	elif [[ -f $file ]]; then
 		cp "$file" "$out" && printf 200
 	else
@@ -551,6 +612,9 @@ ppa_accepts() { cp -- "$1" "fake/recorded/$2"; }
 
 # ppa_publishes TARBALL NAME: as ppa_accepts, and +files/ serves it.
 ppa_publishes() { ppa_accepts "$1" "$2" && cp -- "$1" "fake/files/$2"; }
+
+# ubuntu_publishes TARBALL NAME: Ubuntu's primary archive has TARBALL as NAME.
+ubuntu_publishes() { cp -- "$1" "fake/primary/$2"; }
 
 reuse() {
 	(

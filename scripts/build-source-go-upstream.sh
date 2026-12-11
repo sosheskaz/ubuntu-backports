@@ -8,12 +8,13 @@
 # The tag must point to the manifest's UPSTREAM_COMMIT. That commit's tree
 # becomes the .orig tarball, and its Go modules, vendored here with the
 # manifest's GO_TOOLCHAIN, the .orig-vendor tarball. Both are made
-# deterministically, and an upload reuses the PPA's published bytes (see
-# reuse_published_orig), so every series and every later upload of the
-# release share them, as Launchpad requires.
+# deterministically, and an upload reuses the bytes the PPA, or else Ubuntu's
+# primary archive, already has under the same name (see reuse_published_orig),
+# so every series and every later upload of the release share them, as
+# Launchpad requires.
 #
 # Environment: as build-source.sh. LP_USER, if set, also lets it check the
-# package's PPA for orig tarballs it already has.
+# package's PPA and Ubuntu's archive for orig tarballs they already have.
 set -euo pipefail
 # shellcheck source=scripts/lib/common.sh
 . "$(dirname "$0")/lib/common.sh"
@@ -54,13 +55,17 @@ go_upstream_orig "$work/repo" "$orig"
 
 # The tree as the tarball holds it, for checks and as reuse_published_orig's
 # reference.
-mkdir "$work/pristine"
-tar -xzf "$orig" -C "$work/pristine" --no-same-owner
-pristine="$work/pristine/$package-$upstream"
-[[ -f $pristine/go.mod ]] || die "$MANIFEST_UPSTREAM_TAG has no go.mod at its top level"
-for f in vendor debian; do
-	[[ ! -e $pristine/$f ]] || die "$MANIFEST_UPSTREAM_TAG ships its own $f/, which would mix with what this repository adds"
-done
+pristine="$work/pristine"
+unpack_tarball "$orig" "$pristine"
+go_upstream_check_tree "$pristine"
+
+# Before the slow part: the PPA, or Ubuntu itself, may already have an orig
+# tarball by this name, which this upload must then use.
+if [[ -n ${LP_USER:-} ]]; then
+	reuse_published_orig "$LP_USER" "$MANIFEST_PPA" "$orig" "$pristine"
+else
+	log "LP_USER not set; not checking Launchpad for orig tarballs it already has"
+fi
 
 go_toolchain_pin "$pristine/go.mod"
 # The toolchain comes from the archive and the PPAs this one depends on,
@@ -70,45 +75,19 @@ apt-cache show "$GO_TOOLCHAIN_PACKAGE" >/dev/null 2>&1 ||
 	die "GO_TOOLCHAIN=$MANIFEST_GO_TOOLCHAIN needs $GO_TOOLCHAIN_PACKAGE, which $series and the PPAs the $MANIFEST_PPA PPA depends on do not have"
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$GO_TOOLCHAIN_PACKAGE"
 
-# Vendor in a copy, so the build tree keeps matching the orig tarball. The
-# modules are checked against go.sum, which must not change.
-cp -a "$pristine" "$work/vendoring"
-(
-	cd "$work/vendoring"
-	env GOTOOLCHAIN=local GOFLAGS=-mod=mod GOPROXY=https://proxy.golang.org GOENV=off GOWORK=off \
-		GOPATH="$work/gopath" GOMODCACHE="$work/gopath/pkg/mod" GOCACHE="$work/gocache" \
-		"$GO_TOOLCHAIN_BIN" mod vendor
-)
-for f in go.mod go.sum; do
-	if [[ -e $pristine/$f || -e $work/vendoring/$f ]]; then
-		cmp -s -- "$pristine/$f" "$work/vendoring/$f" ||
-			die "go mod vendor changed $f; $MANIFEST_UPSTREAM_TAG's module files are not tidy"
-	fi
-done
-[[ -f $work/vendoring/vendor/modules.txt ]] || die "go mod vendor wrote no vendor/modules.txt"
 mkdir "$work/vendored"
-mv -- "$work/vendoring/vendor" "$work/vendored/vendor"
-
-# Deterministic tarball, so vendoring the same modules gives the same bytes
-# (the recipe in rust-vendor.sh).
+go_upstream_vendor "$pristine" "$work/vendored/vendor"
 vendor_tar="$work/${package}_$upstream.orig-vendor.tar.xz"
-tar -C "$work/vendored" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --format=pax \
-	--pax-option=exthdr.name=%d/PaxHeaders/%f,delete=atime,delete=ctime \
-	-cf - vendor | xz -6 -T1 -c >"$vendor_tar"
-
+go_upstream_vendor_tarball "$work/vendored/vendor" "$vendor_tar"
 if [[ -n ${LP_USER:-} ]]; then
-	reuse_published_orig "$LP_USER" "$MANIFEST_PPA" "$orig" "$pristine"
 	reuse_published_orig "$LP_USER" "$MANIFEST_PPA" "$vendor_tar" "$work/vendored/vendor"
-else
-	log "LP_USER not set; not checking the $MANIFEST_PPA PPA for earlier orig tarballs"
 fi
 
-# Unpack the tarballs that ship, not the directories they came from.
-mkdir "$work/unpacked"
-tar -xzf "$orig" -C "$work/unpacked" --no-same-owner
+# Unpack the tarballs that ship, not the directories they came from, as
+# dpkg-source will.
 tree="$work/$package-$upstream"
-mv -- "$work/unpacked/$package-$upstream" "$tree"
-tar -xJf "$vendor_tar" -C "$tree" --no-same-owner
+unpack_tarball "$orig" "$tree"
+unpack_tarball "$vendor_tar" "$tree/vendor"
 
 go_upstream_debian_tree "$tree" "$version" "$series"
 DEBIAN_FRONTEND=noninteractive apt-get build-dep -y "$tree"

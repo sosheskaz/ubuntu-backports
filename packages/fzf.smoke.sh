@@ -3,7 +3,7 @@
 # and filters its input non-interactively, fzf-tmux finds it, the package
 # installs the files Ubuntu's own fzf package does, and it records the Go
 # toolchain that built it.
-# Environment (from scripts/smoke-test.sh): UPSTREAM_VERSION.
+# Environment (from scripts/smoke-test.sh): UPSTREAM_VERSION, GO_TOOLCHAIN.
 set -euo pipefail
 fail() {
 	printf '%s\n' "$*" >&2
@@ -45,9 +45,8 @@ for f in /usr/bin/fzf /usr/bin/fzf-tmux \
 done
 printf 'fzf installs the files Ubuntu'\''s fzf package does\n'
 
-# smoke-test.sh runs this from the repository root.
-toolchain=$(sed -n 's/^GO_TOOLCHAIN=//p' packages/fzf.env)
+toolchain=${GO_TOOLCHAIN:?GO_TOOLCHAIN is unset; run this through scripts/smoke-test.sh}
 built_using=$(dpkg-query -W -f='${Static-Built-Using}' fzf)
-[[ -n $toolchain && $built_using == "golang-$toolchain (="* ]] ||
-	fail "Static-Built-Using is '$built_using', expected the golang-${toolchain:-?} toolchain (GO_TOOLCHAIN)"
+[[ $built_using == "golang-$toolchain (="* ]] ||
+	fail "Static-Built-Using is '$built_using', expected the golang-$toolchain toolchain (GO_TOOLCHAIN)"
 printf 'Static-Built-Using: %s\n' "$built_using"

@@ -301,6 +301,11 @@ GO_TOOLCHAIN=1.26
   deterministically, and, as for [Rust packages](#rust-packages), a later
   upload of the same version reuses the PPA's published bytes or fails if
   the contents differ.
+- Launchpad also checks an orig tarball's name against Ubuntu's own
+  archive when the PPA doesn't have it. When Ubuntu has the same upstream
+  version (synced from Debian, say), its tarball has other bytes and often
+  another top-level directory. The build compares the files and uploads
+  Ubuntu's tarball if they match, and fails before vendoring if they don't.
 - Packaging goes in `packages/<name>/debian/`, over the shared files in
   [`packaging/go`](packaging/go/debian), as for [a Go program](#packaging-a-go-program).
   A program that doesn't fit the shared `rules` ships its own, like
@@ -386,9 +391,10 @@ missing.
    | `LP_USER` | `sosheskaz`, the owner of both PPAs. Each manifest's `PPA=` names its PPA. |
    | `DEBFULLNAME`, `DEBEMAIL` | Author of the changelog entries (and, for Go programs, the `Maintainer`); published in the PPAs. |
 
-   `build.yml` reads `LP_USER` as well: a vendored Rust package reuses the
-   vendor tarball its PPA already has for its upstream version, and a package
-   whose PPA depends on another builds against it.
+   `build.yml` reads `LP_USER` as well: a vendored Rust package, or a Go
+   program built from upstream, reuses the orig tarballs its PPA (or Ubuntu)
+   already has for its upstream version, and a package whose PPA depends on
+   another builds against it.
 
 ### Renovate
 
