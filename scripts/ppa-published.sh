@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Report whether PACKAGE's backport for SERIES is in the PPA.
+# Report whether PACKAGE's version for SERIES is in its PPA (the manifest's
+# PPA=, owned by LP_USER).
 #
 # Usage: ppa-published.sh PACKAGE SERIES [--wait SECONDS]
-# Environment: LP_USER, PPA_NAME; PPA_POLL_INTERVAL (seconds, default 30).
+# Environment: LP_USER; PPA_POLL_INTERVAL (seconds, default 30).
 #
-# Prints and records (as step outputs) version=<backport version> and
+# Prints and records (as step outputs) version=<package version> and
 # published=true|false, but only once Launchpad has given a definite answer.
 # A failed or malformed lookup is never reported as an answer: the script
 # exits non-zero instead.
@@ -31,10 +32,10 @@ fi
 interval=${PPA_POLL_INTERVAL:-30}
 [[ $interval =~ ^[1-9][0-9]*$ ]] || die "PPA_POLL_INTERVAL must be a positive number of seconds"
 [[ ${LP_USER:-} =~ $PACKAGE_NAME_RE ]] || die "LP_USER is unset or invalid (repository variable, see README)"
-[[ ${PPA_NAME:-} =~ $PACKAGE_NAME_RE ]] || die "PPA_NAME is unset or invalid (repository variable, see README)"
 
 manifest_load "packages/$package.env"
 manifest_targets "$series"
+ppa=$MANIFEST_PPA
 
 # One lookup attempt. Sets version and published, or returns the failure
 # status: LP_TRANSIENT to retry, anything else to give up.
@@ -44,9 +45,9 @@ check() {
 	local series_ver rc=0
 	if [[ -z $version ]]; then
 		series_ver=$(series_version "$series") || return $?
-		version=$(backport_version "$MANIFEST_DEBIAN_VERSION" "$series_ver") || return $?
+		version=$(manifest_version "$series_ver") || return $?
 	fi
-	published=$(ppa_has_source "$LP_USER" "$PPA_NAME" "$MANIFEST_SOURCE_PACKAGE" "$version" "$series") || rc=$?
+	published=$(ppa_has_source "$LP_USER" "$ppa" "$MANIFEST_SOURCE_PACKAGE" "$version" "$series") || rc=$?
 	return "$rc"
 }
 
@@ -62,7 +63,7 @@ while :; do
 	remaining=$((deadline - SECONDS))
 	((remaining > 0)) || break
 	if [[ -n $published ]]; then
-		log "$MANIFEST_SOURCE_PACKAGE $version not in ppa:$LP_USER/$PPA_NAME ($series) yet"
+		log "$MANIFEST_SOURCE_PACKAGE $version not in ppa:$LP_USER/$ppa ($series) yet"
 	fi
 	log "checking again in $((interval < remaining ? interval : remaining))s"
 	sleep "$((interval < remaining ? interval : remaining))"
@@ -75,5 +76,5 @@ printf 'version=%s\npublished=%s\n' "$version" "$published"
 gh_output version "$version"
 gh_output published "$published"
 if ((wait_seconds > 0)) && [[ $published != true ]]; then
-	die "Launchpad did not accept $MANIFEST_SOURCE_PACKAGE $version for $series within ${wait_seconds}s. Check the rejection email and https://launchpad.net/~$LP_USER/+archive/ubuntu/$PPA_NAME/+packages"
+	die "Launchpad did not accept $MANIFEST_SOURCE_PACKAGE $version for $series within ${wait_seconds}s. Check the rejection email and https://launchpad.net/~$LP_USER/+archive/ubuntu/$ppa/+packages"
 fi

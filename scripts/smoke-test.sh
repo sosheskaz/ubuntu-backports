@@ -3,12 +3,15 @@
 #
 # Usage: smoke-test.sh PACKAGE DEBS_DIR
 #
-# Default check: every .deb installs and dpkg reports it installed at the
-# backport version. Vendored Rust packages (RUST_VENDOR=1) must also embed
-# their crate list in every executable and ship the Cargo.lock they were built
-# from, and RUST_TOOLCHAIN must be the rustc that built them. If
-# packages/PACKAGE.smoke.sh exists, it runs afterwards
-# with PACKAGE, DEBIAN_VERSION, UPSTREAM_VERSION and BACKPORT_VERSION set.
+# Default check: every .deb has this series' package version, installs, and
+# dpkg reports it installed at that version. Vendored Rust packages
+# (RUST_VENDOR=1) must also embed their crate list in every executable and
+# ship the Cargo.lock they were built from, and RUST_TOOLCHAIN must be the
+# rustc that built them. Go release packages (SOURCE=go-release) must ship
+# the Go runtime's license. If packages/PACKAGE.smoke.sh exists, it runs
+# afterwards with PACKAGE, UPSTREAM_VERSION (the upstream release's own
+# version string) and PACKAGE_VERSION set, and for SOURCE=debian-backport
+# also DEBIAN_VERSION and BACKPORT_VERSION.
 set -euo pipefail
 # shellcheck source=scripts/lib/common.sh
 . "$(dirname "$0")/lib/common.sh"
@@ -18,24 +21,24 @@ package=${1:?$usage}
 debsdir=$(abs_dir "${2:?$usage}")
 cd "$(dirname "$0")/.."
 manifest_load "packages/$package.env"
+# shellcheck source=/dev/null
+series_ver=$(. /etc/os-release && printf '%s' "${VERSION_ID:-}")
+version=$(manifest_version "$series_ver")
 
 debs=("$debsdir"/*.deb)
 [[ -f ${debs[0]} ]] || die "no .deb files in $debsdir"
 
-backport=''
 for deb in "${debs[@]}"; do
 	v=$(dpkg-deb --field "$deb" Version)
-	[[ $v == "$MANIFEST_DEBIAN_VERSION~bpo"* ]] || die "$(basename "$deb") has version $v, not a backport of $MANIFEST_DEBIAN_VERSION"
-	[[ -z $backport || $backport == "$v" ]] || die "built packages disagree on version ($backport vs $v)"
-	backport=$v
+	[[ $v == "$version" ]] || die "$(basename "$deb") has version $v, expected $version"
 done
 
 DEBIAN_FRONTEND=noninteractive apt-get install -y "${debs[@]}"
 for deb in "${debs[@]}"; do
 	name=$(dpkg-deb --field "$deb" Package)
 	status=$(dpkg-query --show --showformat='${db:Status-Abbrev}${Version}' "$name")
-	[[ $status == "ii $backport" ]] || die "$name: dpkg reports '$status', expected 'ii $backport'"
-	log "$name $backport installed"
+	[[ $status == "ii $version" ]] || die "$name: dpkg reports '$status', expected 'ii $version'"
+	log "$name $version installed"
 done
 
 # What vendored mode promises the people installing these packages.
@@ -77,12 +80,31 @@ if ((MANIFEST_RUST_VENDOR)); then
 		die "no package records rustc-$MANIFEST_RUST_TOOLCHAIN in Static-Built-Using; the build used another rustc"
 fi
 
+# A go-release binary links the Go runtime statically, and Go's license asks
+# binary redistributions to carry its notice and terms. Read the .deb, as
+# above: the container may skip /usr/share/doc when installing.
+if [[ $MANIFEST_SOURCE == go-release ]]; then
+	for deb in "${debs[@]}"; do
+		name=$(dpkg-deb --field "$deb" Package)
+		contents=$(mktemp -d)
+		dpkg-deb --extract "$deb" "$contents"
+		f=usr/share/doc/$name/go/copyright
+		[[ -f $contents/$f ]] || die "$(basename "$deb") does not ship /$f, the Go runtime's license"
+		if ! grep -q 'Copyright.*The Go Authors' "$contents/$f" ||
+			! grep -q 'Redistribution and use in source and binary forms' "$contents/$f"; then
+			die "/$f in $(basename "$deb") lacks the Go license's notice or terms"
+		fi
+		log "$(basename "$deb") ships the Go runtime's license at /$f"
+	done
+fi
+
 hook="packages/$package.smoke.sh"
 if [[ -f $hook ]]; then
 	log "running $hook"
-	PACKAGE=$package \
-		DEBIAN_VERSION=$MANIFEST_DEBIAN_VERSION \
-		UPSTREAM_VERSION=$(upstream_version "$MANIFEST_DEBIAN_VERSION") \
-		BACKPORT_VERSION=$backport \
-		"$hook"
+	hook_env=(PACKAGE="$package" PACKAGE_VERSION="$version"
+		UPSTREAM_VERSION="${MANIFEST_RELEASE_VERSION:-$MANIFEST_UPSTREAM_VERSION}")
+	if [[ $MANIFEST_SOURCE == debian-backport ]]; then
+		hook_env+=(DEBIAN_VERSION="$MANIFEST_DEBIAN_VERSION" BACKPORT_VERSION="$version")
+	fi
+	env "${hook_env[@]}" "$hook"
 fi

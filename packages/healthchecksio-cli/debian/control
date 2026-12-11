@@ -1,0 +1,17 @@
+Source: healthchecksio-cli
+Section: utils
+Priority: optional
+Maintainer: @MAINTAINER@
+Build-Depends: debhelper-compat (= 13), @GO_BUILD_DEPENDS@
+Standards-Version: 4.7.4
+Homepage: https://github.com/sosheskaz/healthchecksio-cli
+Rules-Requires-Root: no
+
+Package: healthchecksio-cli
+Architecture: any
+Depends: ${misc:Depends}, ${shlibs:Depends}
+Static-Built-Using: ${go:Static-Built-Using}
+Description: ping healthchecks.io checks from the command line
+ healthchecksio-cli sends start, success, failure and log signals to
+ healthchecks.io checks, with retries and timeouts. Its exec command runs a
+ program and reports the start and the exit status of the run.

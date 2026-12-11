@@ -1,16 +1,20 @@
 #!/usr/bin/env bash
-# Build an unsigned Ubuntu source package backported from Debian.
+# Build an unsigned Ubuntu source package for PACKAGE: a backport from Debian
+# (SOURCE=debian-backport, here) or a Go program's release
+# (SOURCE=go-release, build-source-go.sh).
 #
 # Usage: build-source.sh PACKAGE SERIES OUTDIR
 #
 # Runs as root inside a disposable ubuntu:SERIES container prepared with
-# `setup-builder.sh build`. Writes the backport's .dsc, tarballs, .buildinfo
-# and _source.changes to OUTDIR. For a vendored Rust package (RUST_VENDOR=1)
-# it first vendors the crates (scripts/rust-vendor.sh).
+# `setup-builder.sh build`. Writes the package's .dsc, tarballs, .buildinfo
+# and _source.changes to OUTDIR, and installs its build dependencies. For a
+# vendored Rust package (RUST_VENDOR=1) it first vendors the crates
+# (scripts/rust-vendor.sh).
 #
 # Environment: DEBFULLNAME/DEBEMAIL name the changelog entry's author
-# (defaults to a CI placeholder unless REQUIRE_IDENTITY=1). LP_USER and
-# PPA_NAME are passed on to rust-vendor.sh.
+# (defaults to a CI placeholder unless REQUIRE_IDENTITY=1). LP_USER owns the
+# PPAs; needed when the package's PPA depends on another (ppa_dependencies),
+# and passed on to rust-vendor.sh.
 set -euo pipefail
 # shellcheck source=scripts/lib/common.sh
 . "$(dirname "$0")/lib/common.sh"
@@ -24,17 +28,11 @@ repo_root=$PWD
 
 manifest_load "packages/$package.env"
 manifest_targets "$series"
-# shellcheck source=/dev/null
-. /etc/os-release
-[[ ${VERSION_CODENAME:-} == "$series" ]] ||
-	die "running on '${VERSION_CODENAME:-unknown}'; build $series packages in an ubuntu:$series container"
-
-if [[ ${REQUIRE_IDENTITY:-0} == 1 ]]; then
-	[[ -n ${DEBFULLNAME:-} && -n ${DEBEMAIL:-} ]] ||
-		die "DEBFULLNAME and DEBEMAIL repository variables must be set for uploads (see README)"
+if [[ $MANIFEST_SOURCE == go-release ]]; then
+	exec scripts/build-source-go.sh "$package" "$series" "$outdir"
 fi
-export DEBFULLNAME=${DEBFULLNAME:-ubuntu-backports CI}
-export DEBEMAIL=${DEBEMAIL:-ci@ubuntu-backports.invalid}
+require_series_container "$series"
+changelog_identity
 
 src=$MANIFEST_SOURCE_PACKAGE
 ver=$MANIFEST_DEBIAN_VERSION
@@ -58,6 +56,7 @@ Components: main
 Signed-By: $keyring
 SOURCES
 apt-get update --error-on=any
+add_ppa_dependency_sources "$MANIFEST_PPA" "$series"
 
 work=$(mktemp -d)
 chmod 755 "$work" # lets apt's sandbox user write the downloads
@@ -98,27 +97,7 @@ changes="$bpwork/${src}_$(version_without_epoch "$expected")_source.changes"
 [[ -f $changes ]] ||
 	die "backportpackage did not produce $(basename "$changes"); has its version scheme changed? Files: $(ls "$bpwork")"
 
-# The backport must sort above every version the Ubuntu archive offers for
-# the same binaries, or apt would never pick it.
-mapfile -t binaries < <(python3 -c '
-import sys
-from debian.deb822 import Dsc
-with open(sys.argv[1]) as f:
-    print("\n".join(b.strip() for b in Dsc(f)["Binary"].split(",") if b.strip()))
-' "$dsc")
-for bin in "${binaries[@]}"; do
-	while read -r archive_version; do
-		[[ -n $archive_version ]] || continue
-		dpkg --compare-versions "$expected" gt "$archive_version" ||
-			die "$expected does not sort above $bin $archive_version in the $series archive"
-		log "$bin: $expected > archive $archive_version"
-	done < <(apt-cache show "$bin" 2>/dev/null | sed -n 's/^Version: //p')
-done
-
-awk '/^Files:/ { in_files = 1; next } /^[^ ]/ { in_files = 0 } in_files { print $5 }' "$changes" |
-	while read -r f; do cp -- "$bpwork/$f" "$outdir/"; done
-cp -- "$changes" "$outdir/"
-log "source package for $expected:"
-ls -l "$outdir" >&2
+require_sorts_above_archive "$dsc" "$expected"
+collect_source_package "$changes" "$outdir"
 gh_output version "$expected"
 gh_output changes "$(basename "$changes")"

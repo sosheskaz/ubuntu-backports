@@ -73,7 +73,7 @@ jobs:
         run: |
           # A pipeline change rebuilds every package so it is tested before
           # upload.yml relies on it.
-          pipeline=(--rebuild-all-on scripts/ --rebuild-all-on .github/workflows/build.yml)
+          pipeline=(--rebuild-all-on scripts/ --rebuild-all-on packaging/ --rebuild-all-on .github/workflows/build.yml)
           case $EVENT in
             pull_request) args=(--base "$PR_BASE" "${pipeline[@]}") ;;
             push) args=(--base "$PUSH_BEFORE" "${pipeline[@]}") ;;
@@ -96,12 +96,22 @@ jobs:
         target: ${{ fromJSON(needs.plan.outputs.matrix).include }}
         arch: [amd64, arm64]
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
-    container: ubuntu:${{ matrix.target.series }}
+    # --init makes PID 1 an init that reaps orphaned processes, as on
+    # Launchpad's builders. Without it PID 1 is `tail -f /dev/null`, which
+    # never reaps, so a test that waits for a killed process group to vanish
+    # (swys's suspended-prompt tests) sees its zombies as survivors.
+    container:
+      image: ubuntu:${{ matrix.target.series }}
+      options: --init
     permissions:
       contents: read
     env:
       PACKAGE: ${{ matrix.target.package }}
       SERIES: ${{ matrix.target.series }}
+      # Owner of the PPAs (a public name, not a secret): a package builds against
+      # the PPAs its PPA depends on, and a vendored Rust package reuses its PPA's
+      # vendor tarball for its upstream version, as the upload will.
+      LP_USER: ${{ vars.LP_USER }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -138,10 +148,6 @@ jobs:
         env:
           DEBFULLNAME: ${{ vars.DEBFULLNAME }}
           DEBEMAIL: ${{ vars.DEBEMAIL }}
-          # Public names, not secrets: a vendored Rust package reuses the PPA's
-          # vendor tarball for its upstream version, as the upload will.
-          LP_USER: ${{ vars.LP_USER }}
-          PPA_NAME: ${{ vars.PPA_NAME }}
         run: scripts/build-source.sh "$PACKAGE" "$SERIES" out/source
 
       - name: Build binary packages
