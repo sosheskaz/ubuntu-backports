@@ -152,7 +152,16 @@ What this means for the people installing these packages:
 | [`.github/renovate.json5`](.github/renovate.json5) | Tracks each manifest with the `deb` datasource and opens one PR per package. On PRs, `renovate.yml` checks that the PR's own config tracks every manifest. |
 | [`build.yml`](.github/workflows/build.yml) | On every PR and push: plans the changed packages, then in an `ubuntu:<series>` container on amd64 and arm64 fetches the Debian source (vendoring crates for [Rust packages](#rust-packages)), runs `backportpackage` unsigned, builds binaries and smoke-tests them. It also rehearses signing and `dput` with a throwaway key. It uses no secrets. `build-result` is the single required check. |
 | [`upload.yml`](.github/workflows/upload.yml) | On merge to `main` (or manually, for one package): skips versions the PPA already has, builds the source package without the key, then signs it, runs `dput` in the `launchpad` environment, and waits (up to 30 minutes) for Launchpad to accept the upload, since Launchpad accepts or rejects uploads after the transfer. |
+| [`ppa-release.yml`](.github/workflows/ppa-release.yml) | Every six hours and on request: checks the exact version on Launchpad and installs it from the signed PPA in a clean Ubuntu container on amd64 and arm64. |
 | [`scripts/`](scripts) | The steps above, runnable on their own in an `ubuntu:<series>` container. |
+
+The publication scan reports `verified` after installation and the package's
+smoke hook. A source, build, or APT index that is still pending is reported
+separately in the run summary. Publication that is still pending after 48 hours
+fails the scan. The clock starts at source acceptance or, if no source has been
+accepted, at the latest manifest change. Failed or retired builds and errors
+reading the archive fail the scan immediately. Use the publication workflow's
+manual recheck to verify a release again without uploading it.
 
 The Debian source is fetched with `apt-get source` from a `deb-src`-only
 entry signed by `debian-archive-keyring`. That way the suite's signature,
