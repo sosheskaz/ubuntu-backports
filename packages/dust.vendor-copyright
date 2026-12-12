@@ -1,0 +1,505 @@
+Files: rust-vendor/aho-corasick/*
+ rust-vendor/memchr/*
+Copyright: 2015 Andrew Gallant
+License: Expat
+
+Files: rust-vendor/anstream/*
+ rust-vendor/anstyle/*
+ rust-vendor/anstyle-parse/*
+ rust-vendor/anstyle-query/*
+ rust-vendor/assert_cmd/*
+ rust-vendor/clap/*
+ rust-vendor/clap_complete/*
+ rust-vendor/clap_lex/*
+ rust-vendor/clap_mangen/*
+ rust-vendor/colorchoice/*
+ rust-vendor/is_terminal_polyfill/*
+ rust-vendor/roff/*
+ rust-vendor/termtree/*
+Copyright: Individual contributors
+License: Expat
+
+Files: rust-vendor/autocfg/*
+Copyright: 2018 Josh Stone
+License: Expat
+
+Files: rust-vendor/bitflags/*
+ rust-vendor/regex/*
+ rust-vendor/regex-automata/*
+ rust-vendor/regex-syntax/*
+Copyright: 2014 The Rust Project Developers
+License: Expat
+
+Files: rust-vendor/bstr/*
+Copyright: 2018-2019 Andrew Gallant
+License: Expat
+
+Files: rust-vendor/cfg-if/*
+ rust-vendor/wait-timeout/*
+Copyright: 2014 Alex Crichton
+License: Expat
+
+Files: rust-vendor/cfg_aliases/*
+Copyright: 2020 Katharos Technology
+License: Expat
+Comment:
+ Upstream notice from NOTICES.md:
+ .
+ # 3rd Party Notices
+ .
+ The `cfg_aliases!` macro uses a lot of the code from [`tectonic_cfg_support::target_cfg!`] macro which is under the following license:
+ .
+ [`tectonic_cfg_support::target_cfg!`]: https://github.com/tectonic-typesetting/tectonic/blob/f2439b936470ad27bdf92882064bc4702ee01899/cfg_support/src/lib.rs#L166
+ .
+     tectonic_cfg_support is licensed under the MIT License.
+ .
+     Permission is hereby granted, free of charge, to any person obtaining a copy
+     of this software and associated documentation files (the “Software”), to deal
+     in the Software without restriction, including without limitation the rights
+     to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+     copies of the Software, and to permit persons to whom the Software is
+     furnished to do so, subject to the following conditions:
+ .
+     The above copyright notice and this permission notice shall be included in all
+     copies or substantial portions of the Software.
+ .
+     THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+     IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+     FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+     AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+     LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+     SOFTWARE.
+ ---
+
+Files: rust-vendor/chrono/*
+Copyright:
+ 2014, Kang Seonghoon.
+ 2014–2026 Kang Seonghoon and contributors
+ 2015 John Nagle
+ 2012–2014 The Rust Project Developers
+License: Expat
+
+Files: rust-vendor/clap_builder/*
+Copyright:
+ Individual contributors
+ 2015 The Rust Project Developers
+License: Expat
+
+Files: rust-vendor/clap_derive/*
+Copyright:
+ Individual contributors
+ 2018 Guillaume Pinot (@TeXitoi) <texitoi@texitoi.eu>
+License: Expat
+
+Files: rust-vendor/config-file/*
+Copyright: 2021–2022 Marc-Antoine Perennou <Marc-Antoine@Perennou.com>
+License: BSD-2-Clause
+
+Files: rust-vendor/crossbeam-deque/*
+ rust-vendor/crossbeam-epoch/*
+ rust-vendor/crossbeam-utils/*
+Copyright: 2019 The Crossbeam Project Developers
+License: Expat
+
+Files: rust-vendor/ctrlc/*
+Copyright: 2017 CtrlC developers
+License: Expat
+
+Files: rust-vendor/difflib/*
+Copyright:
+ 2016–2018 Dima Kudosh <dimakudosh@gmail.com>
+ 2015–2016 Kevin B. Knapp
+License: Expat
+
+Files: rust-vendor/either/*
+Copyright: 2015 Ulrik Sverdrup and contributors
+License: Expat
+
+Files: rust-vendor/errno/*
+Copyright:
+ 2014 Chris Wong
+ 2014–2015 The Rust Project Developers
+License: Expat
+
+Files: rust-vendor/fastrand/*
+Copyright: Stjepan Glavina <stjepang@gmail.com>
+License: Expat
+
+Files: rust-vendor/getrandom/*
+Copyright:
+ 2018-2026 The rust-random Project Developers
+ 2014 The Rust Project Developers
+License: Expat
+
+Files: rust-vendor/heck/*
+Copyright: 2015 The Rust Project Developers
+License: Expat
+
+Files: rust-vendor/iana-time-zone/*
+Copyright:
+ 2020 Andrew Straw
+ 2020 Andrew D. Straw
+License: Expat
+
+Files: rust-vendor/itoa/*
+ rust-vendor/quote/*
+ rust-vendor/syn/*
+ rust-vendor/syn-2.0.119/*
+ rust-vendor/thiserror/*
+ rust-vendor/thiserror-impl/*
+ rust-vendor/zmij/*
+Copyright: David Tolnay <dtolnay@gmail.com>
+License: Expat
+
+Files: rust-vendor/libc/*
+ rust-vendor/rustc-hash/*
+Copyright: The Rust Project Developers
+License: Expat
+
+Files: rust-vendor/linux-raw-sys/*
+Copyright:
+ linux-raw-sys contributors
+ The Rust Project Developers
+License: Expat
+Comment:
+ Upstream notice from COPYRIGHT:
+ .
+ Short version for non-lawyers:
+ .
+ `linux-raw-sys` is triple-licensed under Apache 2.0 with the LLVM Exception,
+ Apache 2.0, and MIT terms.
+ .
+ .
+ Longer version:
+ .
+ Copyrights in the `linux-raw-sys` project are retained by their contributors.
+ No copyright assignment is required to contribute to the `linux-raw-sys`
+ project.
+ .
+ Some files include code derived from Rust's `libstd`; see the comments in
+ the code for details.
+ .
+ Except as otherwise noted (below and/or in individual files), `linux-raw-sys`
+ is licensed under:
+ .
+  - the Apache License, Version 2.0, with the LLVM Exception
+    <LICENSE-Apache-2.0_WITH_LLVM-exception> or
+    <http://llvm.org/foundation/relicensing/LICENSE.txt>
+  - the Apache License, Version 2.0
+    <LICENSE-APACHE> or
+    <http://www.apache.org/licenses/LICENSE-2.0>,
+  - or the MIT license
+    <LICENSE-MIT> or
+    <http://opensource.org/licenses/MIT>,
+ .
+ at your option.
+
+Files: rust-vendor/lscolors/*
+Copyright: David Peter <mail@david-peter.de>
+License: Expat
+
+Files: rust-vendor/nix/*
+Copyright: 2015 Carl Lerche + nix-rust Authors
+License: Expat
+
+Files: rust-vendor/nu-ansi-term/*
+Copyright:
+ 2014 Benjamin Sago
+ 2021-2022 The Nushell Project Developers
+License: Expat
+
+Files: rust-vendor/num-traits/*
+Copyright:
+ 2014 The Rust Project Developers
+ 2013–2014 The Rust Project Developers
+License: Expat
+
+Files: rust-vendor/once_cell/*
+Copyright: Aleksey Kladov <aleksey.kladov@gmail.com>
+License: Expat
+
+Files: rust-vendor/portable-atomic/*
+Copyright: portable-atomic contributors
+License: Expat
+
+Files: rust-vendor/predicates/*
+Copyright:
+ Individual contributors
+ 2018, 2022 The predicates-rs Project Developers
+License: Expat
+
+Files: rust-vendor/predicates-core/*
+ rust-vendor/predicates-tree/*
+Copyright:
+ Individual contributors
+ 2018 The predicates-rs Project Developers
+License: Expat
+
+Files: rust-vendor/proc-macro2/*
+Copyright:
+ David Tolnay <dtolnay@gmail.com>
+ Alex Crichton <alex@alexcrichton.com>
+License: Expat
+
+Files: rust-vendor/rayon/*
+ rust-vendor/rayon-core/*
+Copyright: 2010 The Rust Project Developers
+License: Expat
+
+Files: rust-vendor/rustix/*
+Copyright:
+ rustix contributors
+ The Rust Project Developers
+License: Expat
+Comment:
+ Upstream notice from COPYRIGHT:
+ .
+ Short version for non-lawyers:
+ .
+ `rustix` is triple-licensed under Apache 2.0 with the LLVM Exception,
+ Apache 2.0, and MIT terms.
+ .
+ .
+ Longer version:
+ .
+ Copyrights in the `rustix` project are retained by their contributors.
+ No copyright assignment is required to contribute to the `rustix`
+ project.
+ .
+ Some files include code derived from Rust's `libstd`; see the comments in
+ the code for details.
+ .
+ Except as otherwise noted (below and/or in individual files), `rustix`
+ is licensed under:
+ .
+  - the Apache License, Version 2.0, with the LLVM Exception
+    <LICENSE-Apache-2.0_WITH_LLVM-exception> or
+    <http://llvm.org/foundation/relicensing/LICENSE.txt>
+  - the Apache License, Version 2.0
+    <LICENSE-APACHE> or
+    <http://www.apache.org/licenses/LICENSE-2.0>,
+  - or the MIT license
+    <LICENSE-MIT> or
+    <http://opensource.org/licenses/MIT>,
+ .
+ at your option.
+
+Files: rust-vendor/serde/*
+ rust-vendor/serde_core/*
+ rust-vendor/serde_derive/*
+Copyright:
+ Erick Tryzelaar <erick.tryzelaar@gmail.com>
+ David Tolnay <dtolnay@gmail.com>
+License: Expat
+
+Files: rust-vendor/serde_json/*
+Copyright: serde_json contributors
+License: Expat
+
+Files: rust-vendor/stfu8/*
+Copyright:
+ 2017 Garrett Berg, vitiral@gmail.com
+ 2017–2018 Garrett Berg <vitiral@gmail.com>
+ 2012–2014 The Rust Project Developers
+License: Expat
+
+Files: rust-vendor/strsim/*
+Copyright:
+ 2015 Danny Guo
+ 2016 Titus Wormer <tituswormer@gmail.com>
+ 2018 Akash Kurdekar
+License: Expat
+
+Files: rust-vendor/sysinfo/*
+Copyright: 2015 Guillaume Gomez
+License: Expat
+
+Files: rust-vendor/tempfile/*
+Copyright:
+ 2015 Steven Allen
+ 2013–2015 The Rust Project Developers
+License: Expat
+
+Files: rust-vendor/terminal_size/*
+Copyright: 2015 The terminal-size Developers
+License: Expat
+
+Files: rust-vendor/thousands/*
+Copyright: 2018 Jesse A. Tov
+License: Expat
+
+Files: rust-vendor/toml/*
+Copyright:
+ 2014 Alex Crichton
+ 2017 Serde Developers
+License: Expat
+
+Files: rust-vendor/unicode-ident/*
+Copyright: 1991–2023 Unicode, Inc.
+License: Expat and Unicode-3.0
+
+Files: rust-vendor/unicode-width/*
+Copyright:
+ 2015 The Rust Project Developers
+ 2012–2025 The Rust Project Developers
+License: Expat
+Comment:
+ Upstream notice from COPYRIGHT:
+ .
+ Licensed under the Apache License, Version 2.0
+ <LICENSE-APACHE or
+ http://www.apache.org/licenses/LICENSE-2.0> or the MIT
+ license <LICENSE-MIT or http://opensource.org/licenses/MIT>,
+ at your option. All files in the project carrying such
+ notice may not be copied, modified, or distributed except
+ according to those terms.
+
+Files: rust-vendor/utf8parse/*
+Copyright: 2016 Joe Wilm
+License: Expat
+
+Files: rust-vendor/regex-syntax/src/unicode_tables/*
+Copyright: 1991–2018 Unicode, Inc.
+License: Expat and Unicode-data
+
+License: Expat
+ Permission is hereby granted, free of charge, to any person obtaining a copy
+ of this software and associated documentation files (the "Software"), to deal
+ in the Software without restriction, including without limitation the rights
+ to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ copies of the Software, and to permit persons to whom the Software is
+ furnished to do so, subject to the following conditions:
+ .
+ The above copyright notice and this permission notice shall be included in
+ all copies or substantial portions of the Software.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+ THE SOFTWARE.
+
+License: BSD-2-Clause
+ Redistribution and use in source and binary forms, with or without
+ modification, are permitted provided that the following conditions are met:
+ .
+ 1. Redistributions of source code must retain the above copyright notice, this
+ list of conditions and the following disclaimer.
+ .
+ 2. Redistributions in binary form must reproduce the above copyright notice,
+ this list of conditions and the following disclaimer in the documentation
+ and/or other materials provided with the distribution.
+ .
+ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+ AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+ DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+ FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+ SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+License: Unicode-3.0
+ UNICODE LICENSE V3
+ .
+ COPYRIGHT AND PERMISSION NOTICE
+ .
+ Copyright © 1991-2023 Unicode, Inc.
+ .
+ NOTICE TO USER: Carefully read the following legal agreement. BY
+ DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+ SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+ TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+ DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
+ .
+ Permission is hereby granted, free of charge, to any person obtaining a
+ copy of data files and any associated documentation (the "Data Files") or
+ software and any associated documentation (the "Software") to deal in the
+ Data Files or Software without restriction, including without limitation
+ the rights to use, copy, modify, merge, publish, distribute, and/or sell
+ copies of the Data Files or Software, and to permit persons to whom the
+ Data Files or Software are furnished to do so, provided that either (a)
+ this copyright and permission notice appear with all copies of the Data
+ Files or Software, or (b) this copyright and permission notice appear in
+ associated Documentation.
+ .
+ THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+ KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+ THIRD PARTY RIGHTS.
+ .
+ IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+ BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+ OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+ WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+ FILES OR SOFTWARE.
+ .
+ Except as contained in this notice, the name of a copyright holder shall
+ not be used in advertising or otherwise to promote the sale, use or other
+ dealings in these Data Files or Software without prior written
+ authorization of the copyright holder.
+
+License: Unicode-data
+ UNICODE, INC. LICENSE AGREEMENT - DATA FILES AND SOFTWARE
+ .
+ Unicode Data Files include all data files under the directories
+ http://www.unicode.org/Public/, http://www.unicode.org/reports/,
+ http://www.unicode.org/cldr/data/, http://source.icu-project.org/repos/icu/, and
+ http://www.unicode.org/utility/trac/browser/.
+ .
+ Unicode Data Files do not include PDF online code charts under the
+ directory http://www.unicode.org/Public/.
+ .
+ Software includes any source code published in the Unicode Standard
+ or under the directories
+ http://www.unicode.org/Public/, http://www.unicode.org/reports/,
+ http://www.unicode.org/cldr/data/, http://source.icu-project.org/repos/icu/, and
+ http://www.unicode.org/utility/trac/browser/.
+ .
+ NOTICE TO USER: Carefully read the following legal agreement.
+ BY DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING UNICODE INC.'S
+ DATA FILES ("DATA FILES"), AND/OR SOFTWARE ("SOFTWARE"),
+ YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+ TERMS AND CONDITIONS OF THIS AGREEMENT.
+ IF YOU DO NOT AGREE, DO NOT DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE
+ THE DATA FILES OR SOFTWARE.
+ .
+ COPYRIGHT AND PERMISSION NOTICE
+ .
+ Copyright © 1991-2018 Unicode, Inc. All rights reserved.
+ Distributed under the Terms of Use in http://www.unicode.org/copyright.html.
+ .
+ Permission is hereby granted, free of charge, to any person obtaining
+ a copy of the Unicode data files and any associated documentation
+ (the "Data Files") or Unicode software and any associated documentation
+ (the "Software") to deal in the Data Files or Software
+ without restriction, including without limitation the rights to use,
+ copy, modify, merge, publish, distribute, and/or sell copies of
+ the Data Files or Software, and to permit persons to whom the Data Files
+ or Software are furnished to do so, provided that either
+ (a) this copyright and permission notice appear with all copies
+ of the Data Files or Software, or
+ (b) this copyright and permission notice appear in associated
+ Documentation.
+ .
+ THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF
+ ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+ WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+ NONINFRINGEMENT OF THIRD PARTY RIGHTS.
+ IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS
+ NOTICE BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL
+ DAMAGES, OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE,
+ DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
+ TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
+ PERFORMANCE OF THE DATA FILES OR SOFTWARE.
+ .
+ Except as contained in this notice, the name of a copyright holder
+ shall not be used in advertising or otherwise to promote the sale,
+ use or other dealings in these Data Files or Software without prior
+ written authorization of the copyright holder.
