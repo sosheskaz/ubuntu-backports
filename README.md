@@ -17,8 +17,8 @@ Launchpad, which builds and publishes the binaries.
 ## Using the PPA
 
 The PPA carries every package in this repository. **Pin it below the Ubuntu
-archive and opt in per package**, or adding it offers all of its packages as
-upgrades. Install the pins *before* adding the PPA:
+archive and opt in per package.** The Ubuntu 26.04 example below opts into
+`htop`. Install these pins before adding the PPA:
 
 ```text
 # /etc/apt/preferences.d/sosheskaz-backports
@@ -28,6 +28,10 @@ Pin-Priority: 100
 
 Package: htop
 Pin: release o=LP-PPA-sosheskaz-backports
+Pin-Priority: 500
+
+Package: htop
+Pin: release o=Ubuntu,a=resolute-backports
 Pin-Priority: 500
 ```
 
@@ -49,17 +53,28 @@ EOF
 sudo apt update
 ```
 
-Check the result: `apt-cache policy htop` shows the PPA's version as the
-candidate, and `apt-cache policy <any other package>` keeps the archive
-candidate. The `o=` origin comes from the PPA's `Release` file;
-`apt-cache policy` prints it, so confirm it there if a pin doesn't take effect.
+Check `apt-cache policy htop` before installing. With the default Ubuntu APT
+policy and the pins above, APT can choose the newest `htop` from the PPA or
+Ubuntu, including an official backport if it becomes available. `apt-cache
+policy` also shows the origins and priorities for each candidate.
+
+Priority 100 keeps Ubuntu preferred for other package names available from its
+regular archive. A package only available from the PPA, such as the Go 1.27
+toolchain on Ubuntu 26.04, can still be installed by name or pulled in as a
+dependency. APT may also update already installed PPA packages at priority 100.
+
+To return to Ubuntu packages, disable the PPA source, remove
+`/etc/apt/preferences.d/sosheskaz-backports`, and run `sudo apt update`. Use
+`apt-cache policy htop` to find the Ubuntu version. If it is older than the
+installed version, select it explicitly with `sudo apt install htop=<version>`.
+Remove any installed PPA-only packages you no longer need.
 
 ### Versions
 
 Backports are versioned `<debian version>~bpo<series version>.1~ppa1`, for
 example `3.5.3-1~bpo26.04.1~ppa1`. This sorts above the series' own version
 (`3.4.1-5build2`), and below an official Ubuntu backport of the same Debian
-version, so an official backport replaces ours when one appears.
+version. APT uses the priorities above before comparing versions.
 
 ## Adding a package
 
