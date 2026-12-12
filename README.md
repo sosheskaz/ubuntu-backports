@@ -66,6 +66,11 @@ version, increase `PPA_REVISION` in the package manifest. Launchpad reserves
 accepted version numbers even after deletion. A new Debian version can start
 at revision `1` again.
 
+For a packaging fix whose Debian source has left the live suite, set
+`DEBIAN_SNAPSHOT` to a [Debian Snapshot](https://snapshot.debian.org/) timestamp
+that contains the exact source version. APT uses it only when the live suite
+lacks that version and still verifies Debian's signature and file hashes.
+
 ## Adding a package
 
 Add one file, `packages/<name>.env`:

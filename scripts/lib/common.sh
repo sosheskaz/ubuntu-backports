@@ -24,7 +24,8 @@ readonly RUST_TOOLCHAIN_RE='^[0-9]+\.[0-9]+$'
 
 # manifest_load PATH
 # Sets MANIFEST_PACKAGE, MANIFEST_SUITE, MANIFEST_DEP_NAME,
-# MANIFEST_DEBIAN_VERSION, MANIFEST_SOURCE, MANIFEST_SOURCE_PACKAGE, MANIFEST_PPA_SUFFIX,
+# MANIFEST_DEBIAN_VERSION, MANIFEST_DEBIAN_SNAPSHOT, MANIFEST_SOURCE,
+# MANIFEST_SOURCE_PACKAGE, MANIFEST_PPA_SUFFIX,
 # MANIFEST_RUST_VENDOR (0 or 1), MANIFEST_RUST_TOOLCHAIN (empty for the
 # series' default rustc) and the array MANIFEST_SERIES. Exits non-zero with a
 # message on any malformed input.
@@ -35,6 +36,7 @@ manifest_load() {
 	MANIFEST_PACKAGE=$(basename "$path" .env)
 	[[ $MANIFEST_PACKAGE =~ $PACKAGE_NAME_RE ]] || die "$path: invalid package name '$MANIFEST_PACKAGE'"
 	MANIFEST_SUITE='' MANIFEST_DEP_NAME='' MANIFEST_DEBIAN_VERSION=''
+	MANIFEST_DEBIAN_SNAPSHOT=''
 	MANIFEST_SOURCE='' MANIFEST_SOURCE_PACKAGE='' MANIFEST_SERIES=()
 	MANIFEST_RUST_VENDOR=0 MANIFEST_RUST_TOOLCHAIN=''
 	local series_raw='' ppa_revision=1
@@ -57,6 +59,7 @@ manifest_load() {
 		if [[ $key != DEBIAN_VERSION && $value =~ ^\"(.*)\"$ ]]; then value=${BASH_REMATCH[1]}; fi
 		case $key in
 		DEBIAN_VERSION) MANIFEST_DEBIAN_VERSION=$value ;;
+		DEBIAN_SNAPSHOT) MANIFEST_DEBIAN_SNAPSHOT=$value ;;
 		SOURCE) MANIFEST_SOURCE=$value ;;
 		SERIES) series_raw=$value ;;
 		SOURCE_PACKAGE) MANIFEST_SOURCE_PACKAGE=$value ;;
@@ -71,6 +74,8 @@ manifest_load() {
 	[[ $MANIFEST_SUITE =~ $SUITE_RE ]] || die "$path: invalid suite '$MANIFEST_SUITE'"
 	[[ $MANIFEST_DEP_NAME =~ $PACKAGE_NAME_RE ]] || die "$path: invalid depName '$MANIFEST_DEP_NAME'"
 	[[ $MANIFEST_DEBIAN_VERSION =~ $DEBIAN_VERSION_RE ]] || die "$path: invalid DEBIAN_VERSION '$MANIFEST_DEBIAN_VERSION'"
+	[[ -z $MANIFEST_DEBIAN_SNAPSHOT || $MANIFEST_DEBIAN_SNAPSHOT =~ ^[0-9]{8}T[0-9]{6}Z$ ]] ||
+		die "$path: DEBIAN_SNAPSHOT must be a UTC timestamp (YYYYMMDDTHHMMSSZ)"
 	[[ $MANIFEST_SOURCE == debian-backport ]] || die "$path: unsupported SOURCE '$MANIFEST_SOURCE' (supported: debian-backport)"
 	: "${MANIFEST_SOURCE_PACKAGE:=$MANIFEST_DEP_NAME}"
 	[[ $MANIFEST_SOURCE_PACKAGE =~ $PACKAGE_NAME_RE ]] || die "$path: invalid SOURCE_PACKAGE '$MANIFEST_SOURCE_PACKAGE'"
