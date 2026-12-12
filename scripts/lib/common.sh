@@ -51,12 +51,12 @@ ppa_dependencies() {
 # MANIFEST_UPSTREAM_VERSION;
 # for SOURCE=debian-backport also MANIFEST_SUITE, MANIFEST_DEBIAN_VERSION,
 # MANIFEST_RUST_VENDOR (0 or 1; 0 for every other SOURCE) and
-# MANIFEST_RUST_TOOLCHAIN (empty for the series' default rustc);
+# MANIFEST_RUST_TOOLCHAIN (empty for the series' default rustc) and MANIFEST_PPA_SUFFIX;
 # for SOURCE=go-release also MANIFEST_UPSTREAM_TAG, MANIFEST_RELEASE_VERSION
 # (the tag without its v), MANIFEST_SOURCE_SHA256 and MANIFEST_REVISION.
 # Exits non-zero with a message on any malformed input.
 manifest_load() {
-	local path=$1 line key value series series_raw='' datasource='' revision=''
+	local path=$1 line key value series series_raw='' datasource='' revision='' ppa_revision=''
 	local expect='' expect_after=''
 	[[ -f $path ]] || die "$path: manifest not found"
 
@@ -65,7 +65,7 @@ manifest_load() {
 	MANIFEST_SUITE='' MANIFEST_DEP_NAME='' MANIFEST_DEBIAN_VERSION=''
 	MANIFEST_SOURCE='' MANIFEST_SOURCE_PACKAGE='' MANIFEST_SERIES=() MANIFEST_PPA=''
 	MANIFEST_UPSTREAM_TAG='' MANIFEST_RELEASE_VERSION='' MANIFEST_SOURCE_SHA256=''
-	MANIFEST_REVISION='' MANIFEST_UPSTREAM_VERSION=''
+	MANIFEST_REVISION='' MANIFEST_UPSTREAM_VERSION='' MANIFEST_PPA_SUFFIX=''
 	MANIFEST_RUST_VENDOR=0 MANIFEST_RUST_TOOLCHAIN=''
 
 	while IFS= read -r line || [[ -n $line ]]; do
@@ -106,6 +106,9 @@ manifest_load() {
 		SERIES) series_raw=$value ;;
 		SOURCE_PACKAGE) MANIFEST_SOURCE_PACKAGE=$value ;;
 		REVISION) revision=$value ;;
+		PPA_REVISION)
+			[[ $value =~ ^[1-9][0-9]*$ ]] || die "$path: PPA_REVISION must be a positive integer without leading zeroes"
+			ppa_revision=$value ;;
 		RUST_VENDOR) MANIFEST_RUST_VENDOR=$value ;;
 		RUST_TOOLCHAIN) MANIFEST_RUST_TOOLCHAIN=$value ;;
 		*) die "$path: unknown key $key" ;;
@@ -131,6 +134,7 @@ manifest_load() {
 			# vendored build can use a different one.
 			((MANIFEST_RUST_VENDOR)) || die "$path: RUST_TOOLCHAIN requires RUST_VENDOR=1"
 		fi
+		MANIFEST_PPA_SUFFIX="~ppa${ppa_revision:-1}"
 		MANIFEST_UPSTREAM_VERSION=$(upstream_version "$MANIFEST_DEBIAN_VERSION")
 		;;
 	go-release)
@@ -141,6 +145,7 @@ manifest_load() {
 		[[ $MANIFEST_SOURCE_SHA256 =~ $SHA256_RE ]] || die "$path: invalid SOURCE_SHA256 '$MANIFEST_SOURCE_SHA256'"
 		[[ -z $MANIFEST_DEBIAN_VERSION$MANIFEST_SOURCE_PACKAGE$MANIFEST_RUST_TOOLCHAIN && $MANIFEST_RUST_VENDOR == 0 ]] ||
 			die "$path: DEBIAN_VERSION, SOURCE_PACKAGE, RUST_VENDOR and RUST_TOOLCHAIN are for SOURCE=debian-backport"
+		[[ -z $ppa_revision ]] || die "$path: PPA_REVISION is for SOURCE=debian-backport"
 		MANIFEST_REVISION=${revision:-1}
 		[[ $MANIFEST_REVISION =~ ^[1-9][0-9]*$ ]] || die "$path: invalid REVISION '$MANIFEST_REVISION'"
 		MANIFEST_SOURCE_PACKAGE=$MANIFEST_PACKAGE
@@ -178,23 +183,9 @@ upstream_version() {
 	printf '%s\n' "$v"
 }
 
-# The suffix the PPA appends. backportpackage adds "~ppa1" only when it
-# uploads; we build and upload separately, so pass it explicitly to keep PR
-# and upload builds identical. A future official Ubuntu backport of the same
-# version (without ~ppa1) sorts above ours, which is what consumers want.
-readonly PPA_SUFFIX='~ppa1'
-
-# backport_version DEBIAN_VERSION SERIES_VERSION -> e.g. 3.5.3-1~bpo26.04.1~ppa1
-# Mirrors get_backport_version() in ubuntu-dev-tools 0.210 backportpackage;
-# build-source.sh fails if backportpackage ever produces something else.
-backport_version() {
-	[[ $2 =~ ^[0-9]+\.[0-9]+$ ]] || die "invalid Ubuntu series version '$2'"
-	printf '%s~bpo%s.1%s\n' "$1" "$2" "$PPA_SUFFIX"
-}
-
 # manifest_version SERIES_VERSION -> the loaded manifest's package version on
 # the series with that version (26.04):
-#   debian-backport: backport_version, e.g. 3.5.3-1~bpo26.04.1~ppa1
+#   debian-backport: matches backportpackage, e.g. 3.5.3-1~bpo26.04.1~ppa1
 #   go-release:      e.g. 0.5.1-0ppa1~ubuntu26.04.1, as ppa:git-core/ppa
 #     versions git. The -0 revision says the packaging is not Debian's, so
 #     any package Debian or Ubuntu ships (-1) sorts above it. Launchpad
@@ -204,7 +195,7 @@ backport_version() {
 manifest_version() {
 	[[ $1 =~ ^[0-9]+\.[0-9]+$ ]] || die "invalid Ubuntu series version '$1'"
 	case $MANIFEST_SOURCE in
-	debian-backport) backport_version "$MANIFEST_DEBIAN_VERSION" "$1" ;;
+	debian-backport) printf '%s~bpo%s.1%s\n' "$MANIFEST_DEBIAN_VERSION" "$1" "$MANIFEST_PPA_SUFFIX" ;;
 	go-release) printf '%s-0ppa%s~ubuntu%s.1\n' "$MANIFEST_UPSTREAM_VERSION" "$MANIFEST_REVISION" "$1" ;;
 	*) die "manifest_version: no manifest loaded" ;;
 	esac
