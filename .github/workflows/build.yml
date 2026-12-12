@@ -96,7 +96,14 @@ jobs:
         target: ${{ fromJSON(needs.plan.outputs.matrix).include }}
         arch: [amd64, arm64]
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
-    container: ubuntu:${{ matrix.target.series }}
+    # ThreadSanitizer, which golang's test suite runs, needs ASLR turned off on
+    # runners whose ASLR entropy gives it an incompatible memory layout, and
+    # Docker's default seccomp profile blocks personality(ADDR_NO_RANDOMIZE),
+    # so it fails there with "unable to disable ASLR". Limit the exception to
+    # Go builds on these disposable hosted VMs.
+    container:
+      image: ubuntu:${{ matrix.target.series }}
+      options: ${{ matrix.target.package == 'golang-1.27' && '--security-opt seccomp=unconfined' || '' }}
     permissions:
       contents: read
     env:
@@ -107,6 +114,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Check that the container can turn off ASLR
+        if: matrix.target.package == 'golang-1.27'
+        run: |
+          echo "vm.mmap_rnd_bits=$(cat /proc/sys/vm/mmap_rnd_bits 2>/dev/null || echo unknown)"
+          setarch "$(uname -m)" -R true
 
       - name: Name the build tools cache
         id: apt-cache
