@@ -40,7 +40,9 @@ done
 
 # What vendored mode promises the people installing these packages.
 if ((MANIFEST_RUST_VENDOR)); then
-	executables=0 lockfiles=0 toolchain_recorded=0
+	executables=0 lockfiles=0 toolchain_recorded=0 notices_shipped=0
+	notices="packages/$package.vendor-copyright"
+	notice_bytes=$(wc -c <"$notices")
 	for deb in "${debs[@]}"; do
 		name=$(dpkg-deb --field "$deb" Package)
 		while read -r f; do
@@ -57,6 +59,10 @@ if ((MANIFEST_RUST_VENDOR)); then
 		# tell dpkg to skip /usr/share/doc when installing.
 		contents=$(mktemp -d)
 		dpkg-deb --extract "$deb" "$contents"
+		copyright="$contents/usr/share/doc/$name/copyright"
+		if [[ -f $copyright ]] && tail -c "$((notice_bytes))" "$copyright" | cmp -s "$notices" -; then
+			notices_shipped=1
+		fi
 		for f in "usr/share/doc/$name/Cargo.lock" "usr/share/doc/$name/Cargo.lock.gz"; do
 			if [[ -f $contents/$f ]]; then
 				lockfiles=$((lockfiles + 1))
@@ -69,6 +75,7 @@ if ((MANIFEST_RUST_VENDOR)); then
 		fi
 	done
 	((executables)) || die "no package installed an ELF executable to check"
+	((notices_shipped)) || die "no package ships the vendored copyright notices in /usr/share/doc/<package>/copyright"
 	if ((!lockfiles)); then
 		[[ ! -e /etc/dpkg/dpkg.cfg.d/excludes ]] || log "(this container's dpkg path excludes: $(grep -h '^path-' /etc/dpkg/dpkg.cfg.d/excludes | paste -sd' ' -))"
 		die "no package ships /usr/share/doc/<package>/Cargo.lock"

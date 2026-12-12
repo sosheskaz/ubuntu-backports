@@ -132,6 +132,12 @@ Every vendored package must pass these checks:
   never add a crate or change a checksum.
 - Every crate with code must be available under a permissive licence from
   `LICENSE_ALLOWLIST` in [`scripts/lib/rust_vendor.py`](scripts/lib/rust_vendor.py).
+- `packages/<name>.vendor-copyright` supplies reviewed DEP-5 stanzas for the
+  vendored crates. The build checks `packages/<name>.vendor-inventory` against
+  the actual vendor tarball and appends the notices to `debian/copyright`.
+  If a crate changes, review its licence and copyright notices and regenerate
+  the inventory with `python3 -I scripts/lib/rust_vendor.py copyright-inventory
+  <path-to-rust-vendor>`. The built `.deb` must ship the reviewed notices.
 - Each executable embeds its crate list ([cargo-auditable](https://github.com/rust-secure-code/cargo-auditable)),
   the package ships its `Cargo.lock` in `/usr/share/doc/<package>/`, and with
   `RUST_TOOLCHAIN` set, its `Static-Built-Using` field names that rustc.

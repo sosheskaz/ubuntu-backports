@@ -49,6 +49,8 @@ src=$(sed -n 's/^Source: //p' "$dsc")
 version=$(sed -n 's/^Version: //p' "$dsc")
 upstream=$(upstream_version "$version")
 tree=$work/$src-$upstream
+notices="$PWD/packages/$package.vendor-copyright"
+inventory="$PWD/packages/$package.vendor-inventory"
 # Applies Debian's patches: vendoring must see the Cargo.toml that is built.
 dpkg-source -x "$dsc" "$tree"
 # Upstream's Cargo.lock as released is the baseline the vendored crates are
@@ -97,6 +99,8 @@ else
 fi
 # Unpack the tarball that ships, not the directory it came from.
 tar -C "$tree" -xJf "$work/$vendor_tar"
+[[ -s $notices && -s $inventory ]] || die "$package: add the reviewed vendored copyright notices and inventory under packages/"
+python3 -I "$helper" add-copyright "$tree/rust-vendor" "$inventory" "$notices" "$tree/debian/copyright"
 
 (
 	cd "$tree"

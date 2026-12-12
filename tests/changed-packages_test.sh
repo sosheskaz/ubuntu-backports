@@ -95,6 +95,18 @@ test_smoke_script_change_rebuilds_its_package() {
 		"$(scripts/changed-packages.sh --base main)"
 }
 
+test_vendored_notice_deletion_still_rebuilds_its_package() {
+	new_repo
+	add_manifest dust resolute
+	printf 'notice\n' >packages/dust.vendor-copyright
+	commit "initial"
+	git switch -q -c notices
+	git rm -q packages/dust.vendor-copyright
+	commit "remove notices"
+	assert_eq '{"include":[{"package":"dust","series":"resolute"}]}' \
+		"$(scripts/changed-packages.sh --base main)"
+}
+
 test_pipeline_change_rebuilds_everything_only_when_requested() {
 	new_repo
 	add_manifest htop resolute
