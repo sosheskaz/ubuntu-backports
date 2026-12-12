@@ -218,8 +218,9 @@ def licenses(vendor_dir):
 
 def copyright_inventory(vendor_dir):
     inventory = {}
+    crate_paths = set()
     for directory, name, version, _ in vendored_crates(vendor_dir):
-        digest = hashlib.sha256()
+        digest = hashlib.sha256(directory.name.encode() + b"\0")
         for path in sorted(directory.rglob("*")):
             if path.is_symlink():
                 die(f"{name}@{version}: symlink in the audited crate: {path}")
@@ -230,12 +231,17 @@ def copyright_inventory(vendor_dir):
                 digest.update(path.relative_to(directory).as_posix().encode() + b"\0")
                 with path.open("rb") as source:
                     digest.update(hashlib.file_digest(source, "sha256").digest())
-        inventory[f"{name}@{version}"] = digest.hexdigest()
-    return inventory
+        identity = f"{name}@{version}"
+        if identity in inventory:
+            die(f"duplicate vendored crate {identity}")
+        inventory[identity] = digest.hexdigest()
+        crate_paths.add(f"rust-vendor/{directory.name}/*")
+    return inventory, crate_paths
 
 
 def print_copyright_inventory(vendor_dir):
-    for identity, digest in sorted(copyright_inventory(vendor_dir).items()):
+    inventory, _ = copyright_inventory(vendor_dir)
+    for identity, digest in sorted(inventory.items()):
         print(f"{identity}\t{digest}")
 
 
@@ -250,7 +256,7 @@ def add_copyright(vendor_dir, inventory_path, notices_path, copyright_path):
                 f"{inventory_path}: invalid or duplicate inventory entry for {identity}"
             )
         reviewed[identity] = digest
-    actual = copyright_inventory(vendor_dir)
+    actual, crate_paths = copyright_inventory(vendor_dir)
     differences = [
         identity
         for identity in sorted(reviewed.keys() | actual.keys())
@@ -261,6 +267,15 @@ def add_copyright(vendor_dir, inventory_path, notices_path, copyright_path):
     notices = Path(notices_path).read_text(encoding="utf-8").strip()
     if not notices.startswith("Files: rust-vendor/"):
         die(f"{notices_path}: expected DEP-5 stanzas for rust-vendor/")
+    paths = {
+        path
+        for field in re.findall(
+            r"^Files:([^\n]*(?:\n[ \t][^\n]*)*)", notices, re.MULTILINE
+        )
+        for path in field.split()
+    }
+    if missing := sorted(crate_paths - paths):
+        die(f"{notices_path}: notices do not cover {', '.join(missing)}")
     copyright = Path(copyright_path)
     original = copyright.read_text(encoding="utf-8").rstrip()
     copyright.write_text(f"{original}\n\n{notices}\n", encoding="utf-8")
