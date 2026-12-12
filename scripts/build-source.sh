@@ -41,7 +41,7 @@ ver=$MANIFEST_DEBIAN_VERSION
 suite=$MANIFEST_SUITE
 # Separate assignments: a failure nested in $(...) arguments would be ignored.
 series_ver=$(series_version "$series")
-expected=$(backport_version "$ver" "$series_ver")
+expected=$(manifest_backport_version "$series_ver")
 log "backporting $src $ver from Debian $suite to $series as $expected"
 
 # Fetch the source through apt with only a Debian deb-src entry: apt checks the
@@ -89,9 +89,9 @@ DEBIAN_FRONTEND=noninteractive apt-get build-dep -y "$dsc"
 
 # --release-pocket targets "$series" rather than "$series-backports" (PPAs
 # accept only the release pocket); --suffix keeps PR and upload builds
-# identical (see PPA_SUFFIX). stdin is closed so an unexpected prompt fails
+# identical. stdin is closed so an unexpected prompt fails
 # instead of hanging. The changelog entry reads "$message backport to $series."
-backportpackage --dont-sign --release-pocket --suffix "$PPA_SUFFIX" --message "$message" \
+backportpackage --dont-sign --release-pocket --suffix "$MANIFEST_PPA_SUFFIX" --message "$message" \
 	--destination "$series" --workdir "$bpwork" "$dsc" </dev/null
 
 changes="$bpwork/${src}_$(version_without_epoch "$expected")_source.changes"

@@ -24,7 +24,7 @@ readonly RUST_TOOLCHAIN_RE='^[0-9]+\.[0-9]+$'
 
 # manifest_load PATH
 # Sets MANIFEST_PACKAGE, MANIFEST_SUITE, MANIFEST_DEP_NAME,
-# MANIFEST_DEBIAN_VERSION, MANIFEST_SOURCE, MANIFEST_SOURCE_PACKAGE,
+# MANIFEST_DEBIAN_VERSION, MANIFEST_SOURCE, MANIFEST_SOURCE_PACKAGE, MANIFEST_PPA_SUFFIX,
 # MANIFEST_RUST_VENDOR (0 or 1), MANIFEST_RUST_TOOLCHAIN (empty for the
 # series' default rustc) and the array MANIFEST_SERIES. Exits non-zero with a
 # message on any malformed input.
@@ -37,7 +37,7 @@ manifest_load() {
 	MANIFEST_SUITE='' MANIFEST_DEP_NAME='' MANIFEST_DEBIAN_VERSION=''
 	MANIFEST_SOURCE='' MANIFEST_SOURCE_PACKAGE='' MANIFEST_SERIES=()
 	MANIFEST_RUST_VENDOR=0 MANIFEST_RUST_TOOLCHAIN=''
-	local series_raw=''
+	local series_raw='' ppa_revision=1
 
 	while IFS= read -r line || [[ -n $line ]]; do
 		if [[ $line =~ ^#[[:space:]]*renovate:[[:space:]]*suite=([^[:space:]]+)[[:space:]]+depName=([^[:space:]]+)[[:space:]]*$ ]]; then
@@ -60,6 +60,7 @@ manifest_load() {
 		SOURCE) MANIFEST_SOURCE=$value ;;
 		SERIES) series_raw=$value ;;
 		SOURCE_PACKAGE) MANIFEST_SOURCE_PACKAGE=$value ;;
+		PPA_REVISION) ppa_revision=$value ;;
 		RUST_VENDOR) MANIFEST_RUST_VENDOR=$value ;;
 		RUST_TOOLCHAIN) MANIFEST_RUST_TOOLCHAIN=$value ;;
 		*) die "$path: unknown key $key" ;;
@@ -73,6 +74,8 @@ manifest_load() {
 	[[ $MANIFEST_SOURCE == debian-backport ]] || die "$path: unsupported SOURCE '$MANIFEST_SOURCE' (supported: debian-backport)"
 	: "${MANIFEST_SOURCE_PACKAGE:=$MANIFEST_DEP_NAME}"
 	[[ $MANIFEST_SOURCE_PACKAGE =~ $PACKAGE_NAME_RE ]] || die "$path: invalid SOURCE_PACKAGE '$MANIFEST_SOURCE_PACKAGE'"
+	[[ $ppa_revision =~ ^[1-9][0-9]*$ ]] || die "$path: PPA_REVISION must be a positive integer without leading zeroes"
+	MANIFEST_PPA_SUFFIX="~ppa$ppa_revision"
 	[[ $MANIFEST_RUST_VENDOR == [01] ]] || die "$path: RUST_VENDOR must be 0 or 1, not '$MANIFEST_RUST_VENDOR'"
 	if [[ -n $MANIFEST_RUST_TOOLCHAIN ]]; then
 		[[ $MANIFEST_RUST_TOOLCHAIN =~ $RUST_TOOLCHAIN_RE ]] ||
@@ -106,18 +109,12 @@ upstream_version() {
 	printf '%s\n' "$v"
 }
 
-# The suffix the PPA appends. backportpackage adds "~ppa1" only when it
-# uploads; we build and upload separately, so pass it explicitly to keep PR
-# and upload builds identical. A future official Ubuntu backport of the same
-# version (without ~ppa1) sorts above ours, which is what consumers want.
-readonly PPA_SUFFIX='~ppa1'
-
-# backport_version DEBIAN_VERSION SERIES_VERSION -> e.g. 3.5.3-1~bpo26.04.1~ppa1
+# manifest_backport_version SERIES_VERSION -> e.g. 3.5.3-1~bpo26.04.1~ppa1
 # Mirrors get_backport_version() in ubuntu-dev-tools 0.210 backportpackage;
 # build-source.sh fails if backportpackage ever produces something else.
-backport_version() {
-	[[ $2 =~ ^[0-9]+\.[0-9]+$ ]] || die "invalid Ubuntu series version '$2'"
-	printf '%s~bpo%s.1%s\n' "$1" "$2" "$PPA_SUFFIX"
+manifest_backport_version() {
+	[[ $1 =~ ^[0-9]+\.[0-9]+$ ]] || die "invalid Ubuntu series version '$1'"
+	printf '%s~bpo%s.1%s\n' "$MANIFEST_DEBIAN_VERSION" "$1" "$MANIFEST_PPA_SUFFIX"
 }
 
 # Launchpad API calls return 0 on success, LP_TRANSIENT for failures worth
