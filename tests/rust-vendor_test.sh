@@ -32,6 +32,14 @@ EOF
 	{ cat original; printf '\n'; cat notices; } >expected
 	cmp expected copyright
 
+	sed 's|rust-vendor/tiny/|rust-vendor/other/|' notices >incomplete
+	assert_fails 'notices do not cover rust-vendor/tiny/*' helper add-copyright rust-vendor inventory incomplete copyright
+	cmp expected copyright
+
+	mv rust-vendor/tiny rust-vendor/other
+	assert_fails 'review vendored notices for tiny@1.0.0' helper add-copyright rust-vendor inventory incomplete copyright
+	mv rust-vendor/other rust-vendor/tiny
+
 	printf 'Updated upstream notice\n' >rust-vendor/tiny/LICENSE
 	assert_fails 'review vendored notices for tiny@1.0.0' helper add-copyright rust-vendor inventory notices copyright
 	cmp expected copyright
