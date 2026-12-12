@@ -41,7 +41,7 @@ ver=$MANIFEST_DEBIAN_VERSION
 suite=$MANIFEST_SUITE
 # Separate assignments: a failure nested in $(...) arguments would be ignored.
 series_ver=$(series_version "$series")
-expected=$(backport_version "$ver" "$series_ver")
+expected=$(manifest_backport_version "$series_ver")
 log "backporting $src $ver from Debian $suite to $series as $expected"
 
 # Fetch the source through apt with only a Debian deb-src entry: apt checks the
@@ -50,22 +50,39 @@ log "backporting $src $ver from Debian $suite to $series as $expected"
 # and does not verify the .dsc signature, so it only ever sees a local .dsc.
 keyring=$(dpkg -L debian-archive-keyring | grep -E '/debian-archive-keyring\.(pgp|gpg)$' | sort | head -n1)
 [[ -n $keyring ]] || die "debian-archive-keyring is not installed"
-cat >/etc/apt/sources.list.d/debian-src.sources <<SOURCES
+debian_source=/etc/apt/sources.list.d/debian-src.sources
+write_debian_source() {
+	cat >"$debian_source" <<SOURCES
 Types: deb-src
-URIs: https://deb.debian.org/debian
+URIs: $1
 Suites: $suite
 Components: main
 Signed-By: $keyring
 SOURCES
+	if [[ $1 == https://snapshot.debian.org/* ]]; then
+		# This timestamp is pinned explicitly. Its signed metadata will age out
+		# without ceasing to describe the requested historical source.
+		printf 'Check-Valid-Until: no\n' >>"$debian_source"
+	fi
+}
+write_debian_source https://deb.debian.org/debian
 apt-get update --error-on=any
+
+source_versions() { apt-cache showsrc --only-source "$src" | sed -n 's/^Version: //p'; }
+available=$(source_versions)
+if ! grep -Fxq -- "$ver" <<<"$available" && [[ -n $MANIFEST_DEBIAN_SNAPSHOT ]]; then
+	log "Debian $suite no longer has $src $ver; checking snapshot $MANIFEST_DEBIAN_SNAPSHOT"
+	write_debian_source "https://snapshot.debian.org/archive/debian/$MANIFEST_DEBIAN_SNAPSHOT/"
+	apt-get update --error-on=any
+	available=$(source_versions)
+fi
+grep -Fxq -- "$ver" <<<"$available" ||
+	die "Debian $suite does not have $src $ver (available: $(paste -sd, - <<<"$available")). Update DEBIAN_VERSION or choose a Debian snapshot containing the source."
 
 work=$(mktemp -d)
 chmod 755 "$work" # lets apt's sandbox user write the downloads
 cd "$work"
-if ! apt-get source --download-only "$src=$ver"; then
-	available=$(apt-cache showsrc --only-source "$src" 2>/dev/null | sed -n 's/^Version: //p' | paste -sd, -)
-	die "Debian $suite does not have $src $ver (it has: ${available:-nothing}). The manifest is stale: wait for Renovate's PR or update DEBIAN_VERSION."
-fi
+apt-get source --download-only "$src=$ver"
 dsc="$work/${src}_$(version_without_epoch "$ver").dsc"
 [[ -f $dsc ]] || die "apt-get source did not produce $(basename "$dsc")"
 dsc_version=$(grep -m1 '^Version: ' "$dsc" | cut -d' ' -f2)
@@ -89,9 +106,9 @@ DEBIAN_FRONTEND=noninteractive apt-get build-dep -y "$dsc"
 
 # --release-pocket targets "$series" rather than "$series-backports" (PPAs
 # accept only the release pocket); --suffix keeps PR and upload builds
-# identical (see PPA_SUFFIX). stdin is closed so an unexpected prompt fails
+# identical. stdin is closed so an unexpected prompt fails
 # instead of hanging. The changelog entry reads "$message backport to $series."
-backportpackage --dont-sign --release-pocket --suffix "$PPA_SUFFIX" --message "$message" \
+backportpackage --dont-sign --release-pocket --suffix "$MANIFEST_PPA_SUFFIX" --message "$message" \
 	--destination "$series" --workdir "$bpwork" "$dsc" </dev/null
 
 changes="$bpwork/${src}_$(version_without_epoch "$expected")_source.changes"

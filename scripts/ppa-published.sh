@@ -44,7 +44,7 @@ check() {
 	local series_ver rc=0
 	if [[ -z $version ]]; then
 		series_ver=$(series_version "$series") || return $?
-		version=$(backport_version "$MANIFEST_DEBIAN_VERSION" "$series_ver") || return $?
+		version=$(manifest_backport_version "$series_ver") || return $?
 	fi
 	published=$(ppa_has_source "$LP_USER" "$PPA_NAME" "$MANIFEST_SOURCE_PACKAGE" "$version" "$series") || rc=$?
 	return "$rc"

@@ -161,6 +161,14 @@ test_manifest_errors_name_the_problem() {
 	write_manifest htop $'# renovate: suite=forky depName=htop\nDEBIAN_VERSION=3.5.3-1\nSOURCE=debian-backport\nSERIES=resolute\nRUST_TOOLCHAIN=1.97'
 	assert_fails "RUST_TOOLCHAIN requires RUST_VENDOR=1" scripts/changed-packages.sh --package htop
 
+	local revision
+	for revision in '' 0 01 -1 1.5; do
+		write_manifest htop $'# renovate: suite=forky depName=htop\nDEBIAN_VERSION=3.5.3-1\nSOURCE=debian-backport\nSERIES=resolute\nPPA_REVISION='"$revision"
+		assert_fails "PPA_REVISION must be a positive integer" scripts/changed-packages.sh --package htop
+	done
+	write_manifest htop $'# renovate: suite=forky depName=htop\nDEBIAN_VERSION=3.5.3-1\nSOURCE=debian-backport\nSERIES=resolute\nDEBIAN_SNAPSHOT=latest'
+	assert_fails "DEBIAN_SNAPSHOT must be a UTC timestamp" scripts/changed-packages.sh --package htop
+
 	write_manifest htop $'# renovate: suite=forky depName=htop\nDEBIAN_VERSION=3.5.3-1\nSOURCE=debian-backport\nSERIES=resolute\nRUST_VENDOR=1\nRUST_TOOLCHAIN=latest'
 	assert_fails "invalid RUST_TOOLCHAIN" scripts/changed-packages.sh --package htop
 }
@@ -178,7 +186,7 @@ test_manifest_accepts_epochs_and_source_package_override() {
 			"$MANIFEST_SUITE $MANIFEST_DEP_NAME $MANIFEST_SOURCE_PACKAGE $MANIFEST_DEBIAN_VERSION ${MANIFEST_SERIES[*]}"
 		assert_eq "2.0~rc1" "$(upstream_version "$MANIFEST_DEBIAN_VERSION")"
 		assert_eq "2.0~rc1-3" "$(version_without_epoch "$MANIFEST_DEBIAN_VERSION")"
-		assert_eq "1:2.0~rc1-3~bpo26.04.1~ppa1" "$(backport_version "$MANIFEST_DEBIAN_VERSION" 26.04)"
+		assert_eq "1:2.0~rc1-3~bpo26.04.1~ppa1" "$(manifest_backport_version 26.04)"
 		# Not a vendored Rust package unless the manifest says so.
 		assert_eq "0 ''" "$MANIFEST_RUST_VENDOR '$MANIFEST_RUST_TOOLCHAIN'"
 	)
@@ -186,7 +194,7 @@ test_manifest_accepts_epochs_and_source_package_override() {
 
 test_manifest_accepts_vendored_rust_with_a_versioned_toolchain() {
 	new_repo
-	write_manifest dust $'# renovate: suite=forky depName=du-dust\nDEBIAN_VERSION=1.2.7-1\nSOURCE=debian-backport\nSOURCE_PACKAGE=rust-du-dust\nSERIES="resolute"\nRUST_VENDOR=1\nRUST_TOOLCHAIN=1.97'
+	write_manifest dust $'# renovate: suite=forky depName=du-dust\nDEBIAN_VERSION=1.2.7-1\nDEBIAN_SNAPSHOT=20261211T000000Z\nSOURCE=debian-backport\nSOURCE_PACKAGE=rust-du-dust\nSERIES="resolute"\nRUST_VENDOR=1\nRUST_TOOLCHAIN=1.97'
 	commit "initial"
 
 	(
@@ -194,6 +202,7 @@ test_manifest_accepts_vendored_rust_with_a_versioned_toolchain() {
 		. scripts/lib/common.sh
 		manifest_load packages/dust.env
 		assert_eq "rust-du-dust 1 1.97" "$MANIFEST_SOURCE_PACKAGE $MANIFEST_RUST_VENDOR $MANIFEST_RUST_TOOLCHAIN"
+		assert_eq 20261211T000000Z "$MANIFEST_DEBIAN_SNAPSHOT"
 	)
 }
 

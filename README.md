@@ -56,10 +56,20 @@ candidate. The `o=` origin comes from the PPA's `Release` file;
 
 ### Versions
 
-Backports are versioned `<debian version>~bpo<series version>.1~ppa1`, for
+Backports are versioned `<debian version>~bpo<series version>.1~ppa<revision>`, for
 example `3.5.3-1~bpo26.04.1~ppa1`. This sorts above the series' own version
 (`3.4.1-5build2`), and below an official Ubuntu backport of the same Debian
 version, so an official backport replaces ours when one appears.
+
+`PPA_REVISION` defaults to `1`. To release a packaging fix at the same Debian
+version, increase `PPA_REVISION` in the package manifest. Launchpad reserves
+accepted version numbers even after deletion. A new Debian version can start
+at revision `1` again.
+
+For a packaging fix whose Debian source has left the live suite, set
+`DEBIAN_SNAPSHOT` to a [Debian Snapshot](https://snapshot.debian.org/) timestamp
+that contains the exact source version. APT uses it only when the live suite
+lacks that version and still verifies Debian's signature and file hashes.
 
 ## Adding a package
 
