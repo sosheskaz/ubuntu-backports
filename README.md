@@ -94,6 +94,11 @@ version, increase `PPA_REVISION` in the package manifest. Launchpad reserves
 accepted version numbers even after deletion. A new Debian version can start
 at revision `1` again.
 
+For a packaging fix whose Debian source has left the live suite, set
+`DEBIAN_SNAPSHOT` to a [Debian Snapshot](https://snapshot.debian.org/) timestamp
+that contains the exact source version. APT uses it only when the live suite
+lacks that version and still verifies Debian's signature and file hashes.
+
 Programs in `ppa:sosheskaz/ppa` are versioned
 `<release>-0ppa<revision>~ubuntu<series version>.1`, for example
 `0.5.1-0ppa1~ubuntu26.04.1`, as [`ppa:git-core/ppa`](https://launchpad.net/~git-core/+archive/ubuntu/ppa)
