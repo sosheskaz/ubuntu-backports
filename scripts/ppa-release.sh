@@ -107,6 +107,19 @@ if [[ $mode != --install ]]; then
 	exit 0
 fi
 
+# The API can mark a binary published before the publisher exposes the
+# suite's signed index. APT treats a missing Release as an error, so check
+# that transition separately. APT still verifies any metadata it downloads.
+uri="https://ppa.launchpadcontent.net/$LP_USER/$PPA_NAME/ubuntu"
+index_status=$(curl --silent --show-error --head --location --max-time 20 --retry 2 \
+	--header 'Cache-Control: no-cache' --output /dev/null --write-out '%{http_code}' "$uri/dists/$series/InRelease") ||
+	die "$target: could not check APT InRelease. See $page"
+case $index_status in
+200) ;;
+404) pending 'signed Release metadata is still missing from the APT endpoint' ;;
+*) die "$target: APT InRelease returned HTTP $index_status. See $page" ;;
+esac
+
 # Run as root in the CI job's fresh target-series container. Only the public
 # archive key is installed and it is scoped to the PPA source.
 # shellcheck source=/dev/null
@@ -126,7 +139,6 @@ key=$(gpg --batch --with-colons --show-keys "$work/key.gpg" |
 	die "$target: keyserver must return exactly one primary key"
 [[ $key == "$fingerprint" ]] || die "$target: PPA key fingerprint mismatch"
 install -Dm644 "$work/key.gpg" /etc/apt/keyrings/ppa-release-check.gpg
-uri="https://ppa.launchpadcontent.net/$LP_USER/$PPA_NAME/ubuntu"
 cat >/etc/apt/sources.list.d/ppa-release-check.sources <<SOURCES
 Types: deb
 URIs: $uri

@@ -20,11 +20,16 @@ out= endpoint=source
 while (($#)); do
 	case $1 in
 		--output) out=$2; shift ;;
+		--head) endpoint=index ;;
 		ws.op=getBuilds) endpoint=builds ;;
 		ws.op=getPublishedBinaries) endpoint=binaries ;;
 	esac
 	shift
 done
+if [[ $endpoint == index ]]; then
+	cat index.status
+	exit
+fi
 cat "$endpoint.json" >"$out"
 printf '200'
 SH
@@ -42,7 +47,7 @@ source_record() {
 }
 check() {
 	: >"$GITHUB_OUTPUT"
-	scripts/ppa-release.sh htop resolute amd64 >result 2>error
+	scripts/ppa-release.sh htop resolute amd64 "$@" >result 2>error
 }
 
 source_record "$(date -u +%Y-%m-%dT%H:%M:%SZ)" Published
@@ -52,6 +57,20 @@ jq -cn --arg name "$name" --arg version "$version" --arg arch "$series/amd64" \
 check
 grep -Fx 'release_status=ready' "$GITHUB_OUTPUT"
 grep -Fx "version=$version" "$GITHUB_OUTPUT"
+
+printf '404' >index.status
+check --install
+grep -Fx 'release_status=pending' "$GITHUB_OUTPUT"
+grep -F 'signed Release metadata is still missing' result
+
+source_record 2000-01-01T00:00:00Z Published
+if check --install; then echo 'expected overdue Release metadata to fail' >&2; exit 1; fi
+grep -F 'publication overdue (signed Release metadata is still missing' error
+
+source_record "$(date -u +%Y-%m-%dT%H:%M:%SZ)" Published
+printf '503' >index.status
+if check --install; then echo 'expected an indeterminate APT endpoint to fail' >&2; exit 1; fi
+grep -F 'InRelease returned HTTP 503' error
 
 printf '%s\n' '{"entries":[]}' >binaries.json
 check
