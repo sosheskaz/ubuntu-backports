@@ -9,6 +9,10 @@ Usage: rust_vendor.py COMMAND ARGS...  (run with python3 -I)
   licenses VENDOR_DIR
       Fail unless every vendored crate with code can be used under licences
       from LICENSE_ALLOWLIST alone, per its Cargo.toml license expression.
+  copyright-inventory VENDOR_DIR
+      Print the crate identities and file digests for a notice review.
+  add-copyright VENDOR_DIR INVENTORY NOTICES COPYRIGHT
+      Verify the reviewed inventory and append the DEP-5 notice stanzas.
   msrv VENDOR_DIR ROOT_CARGO_TOML
       Print "<version> <crate>@<version>" for the highest rust-version
       declared by the root crate or a vendored crate with code.
@@ -21,6 +25,7 @@ TOOLCHAIN is an Ubuntu versioned toolchain such as 1.97, or empty for the
 series' default rustc.
 """
 
+import hashlib
 import re
 import sys
 import tomllib
@@ -81,7 +86,7 @@ def has_code(crate_dir):
 
 
 def vendored_crates(vendor_dir):
-    """Yield (name, version, manifest) for each vendored crate with code."""
+    """Yield (directory, name, version, manifest) for crates with code."""
     for crate_dir in sorted(Path(vendor_dir).iterdir()):
         manifest_path = crate_dir / "Cargo.toml"
         if (
@@ -94,6 +99,7 @@ def vendored_crates(vendor_dir):
             manifest = tomllib.load(f)
         package = manifest.get("package", {})
         yield (
+            crate_dir,
             package.get("name", crate_dir.name),
             str(package.get("version", "?")),
             manifest,
@@ -181,7 +187,7 @@ def license_allowed(expression):
 def licenses(vendor_dir):
     problems = []
     count = 0
-    for name, version, manifest in vendored_crates(vendor_dir):
+    for _, name, version, manifest in vendored_crates(vendor_dir):
         count += 1
         package = manifest.get("package", {})
         expression = package.get("license")
@@ -210,6 +216,56 @@ def licenses(vendor_dir):
     )
 
 
+def copyright_inventory(vendor_dir):
+    inventory = {}
+    for directory, name, version, _ in vendored_crates(vendor_dir):
+        digest = hashlib.sha256()
+        for path in sorted(directory.rglob("*")):
+            if path.is_symlink():
+                die(f"{name}@{version}: symlink in the audited crate: {path}")
+            if path.is_file() and path != directory / ".cargo-checksum.json":
+                # Cargo's generated checksum file can vary with its serializer.
+                # Include actual file contents so changes to embedded headers,
+                # notice files, or Cargo metadata all require a fresh review.
+                digest.update(path.relative_to(directory).as_posix().encode() + b"\0")
+                with path.open("rb") as source:
+                    digest.update(hashlib.file_digest(source, "sha256").digest())
+        inventory[f"{name}@{version}"] = digest.hexdigest()
+    return inventory
+
+
+def print_copyright_inventory(vendor_dir):
+    for identity, digest in sorted(copyright_inventory(vendor_dir).items()):
+        print(f"{identity}\t{digest}")
+
+
+def add_copyright(vendor_dir, inventory_path, notices_path, copyright_path):
+    reviewed = {}
+    for line in Path(inventory_path).read_text(encoding="utf-8").splitlines():
+        if not line or line.startswith("#"):
+            continue
+        identity, sep, digest = line.partition("\t")
+        if not sep or not re.fullmatch(r"[0-9a-f]{64}", digest) or identity in reviewed:
+            die(
+                f"{inventory_path}: invalid or duplicate inventory entry for {identity}"
+            )
+        reviewed[identity] = digest
+    actual = copyright_inventory(vendor_dir)
+    differences = [
+        identity
+        for identity in sorted(reviewed.keys() | actual.keys())
+        if reviewed.get(identity) != actual.get(identity)
+    ]
+    if differences:
+        die(f"{inventory_path}: review vendored notices for {', '.join(differences)}")
+    notices = Path(notices_path).read_text(encoding="utf-8").strip()
+    if not notices.startswith("Files: rust-vendor/"):
+        die(f"{notices_path}: expected DEP-5 stanzas for rust-vendor/")
+    copyright = Path(copyright_path)
+    original = copyright.read_text(encoding="utf-8").rstrip()
+    copyright.write_text(f"{original}\n\n{notices}\n", encoding="utf-8")
+
+
 def version_key(v):
     return tuple(int(x) for x in re.findall(r"\d+", v)[:3])
 
@@ -221,7 +277,7 @@ def msrv(vendor_dir, root_manifest_path):
         str(root.get("rust-version", "0")),
         f"{root.get('name', '?')}@{root.get('version', '?')}",
     )
-    for name, version, manifest in vendored_crates(vendor_dir):
+    for _, name, version, manifest in vendored_crates(vendor_dir):
         rv = manifest.get("package", {}).get("rust-version")
         if isinstance(rv, str) and version_key(rv) > version_key(best[0]):
             best = (rv, f"{name}@{version}")
@@ -385,6 +441,8 @@ def rewrite_rules(rules_path, toolchain):
 COMMANDS = {
     "lock-subset": (lock_subset, 2),
     "licenses": (licenses, 1),
+    "copyright-inventory": (print_copyright_inventory, 1),
+    "add-copyright": (add_copyright, 4),
     "msrv": (msrv, 2),
     "rewrite-control": (rewrite_control, 3),
     "rewrite-rules": (rewrite_rules, 2),

@@ -13,6 +13,30 @@ command -v uv >/dev/null || {
 
 # --- Examples: what happens to a package with RUST_VENDOR=1 -----------------
 
+example_adds_the_reviewed_notices_to_debian_copyright() {
+	new_scratch
+	write_crate rust-vendor/tiny 1.0.0 1.75 --license=MIT
+	write_crate rust-vendor/windows-only 1.0.0 1.75 --stub
+	printf 'MIT notice for Tiny contributors\n' >rust-vendor/tiny/LICENSE
+	cat >notices <<'EOF'
+Files: rust-vendor/tiny/*
+Copyright: Tiny contributors
+License: Expat
+ MIT notice for Tiny contributors
+EOF
+	printf 'Files: *\nCopyright: Upstream contributors\nLicense: Apache-2.0\n' >copyright
+	cp copyright original
+	helper copyright-inventory rust-vendor >inventory
+	assert_eq 1 "$(awk 'END { print NR }' inventory)"
+	helper add-copyright rust-vendor inventory notices copyright
+	{ cat original; printf '\n'; cat notices; } >expected
+	cmp expected copyright
+
+	printf 'Updated upstream notice\n' >rust-vendor/tiny/LICENSE
+	assert_fails 'review vendored notices for tiny@1.0.0' helper add-copyright rust-vendor inventory notices copyright
+	cmp expected copyright
+}
+
 example_debcargo_packaging_is_rewritten_to_build_from_vendored_crates() {
 	new_scratch
 	write_debcargo_control control
