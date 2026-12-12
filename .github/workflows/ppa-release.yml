@@ -1,0 +1,82 @@
+name: PPA publication scan
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      package:
+        description: Package to verify (empty checks all)
+        required: false
+        type: string
+  # Exercise the verifier against a known published package before deployment.
+  pull_request:
+    paths:
+      - .github/workflows/ppa-release.yml
+      - scripts/ppa-release.sh
+      - tests/ppa-release_test.sh
+
+permissions: {}
+
+jobs:
+  plan:
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      count: ${{ steps.plan.outputs.count }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Plan packages
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_PACKAGE: ${{ inputs.package }}
+        run: |
+          if [[ $EVENT == pull_request ]]; then INPUT_PACKAGE=htop; fi
+          args=(--all)
+          if [[ -n $INPUT_PACKAGE ]]; then args=(--package "$INPUT_PACKAGE"); fi
+          matrix=$(scripts/changed-packages.sh "${args[@]}")
+          echo "matrix=$matrix" >>"$GITHUB_OUTPUT"
+          echo "count=$(jq '.include | length' <<<"$matrix")" >>"$GITHUB_OUTPUT"
+
+  verify:
+    needs: plan
+    if: needs.plan.outputs.count != '0'
+    name: Verify ${{ matrix.target.package }} / ${{ matrix.target.series }} / ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.plan.outputs.matrix).include }}
+        arch: [amd64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
+    container: ubuntu:${{ matrix.target.series }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      PACKAGE: ${{ matrix.target.package }}
+      SERIES: ${{ matrix.target.series }}
+      ARCH: ${{ matrix.arch }}
+      LP_USER: ${{ vars.LP_USER }}
+      PPA_NAME: ${{ vars.PPA_NAME }}
+    steps:
+      - name: Install verification tools
+        run: |
+          apt-get update --error-on=any
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl git gnupg jq
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # Missing source grace period begins at the last manifest change.
+      - name: Check the public archive and run the installed-package smoke test
+        id: release
+        run: scripts/ppa-release.sh "$PACKAGE" "$SERIES" "$ARCH" --install
+      - name: Require the live fixture to exercise installation on pull requests
+        if: github.event_name == 'pull_request'
+        env:
+          RESULT: ${{ steps.release.outputs.release_status }}
+        run: test "$RESULT" = verified
