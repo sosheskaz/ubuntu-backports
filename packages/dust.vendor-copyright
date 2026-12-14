@@ -332,7 +332,9 @@ Copyright:
 License: Expat
 
 Files: rust-vendor/unicode-ident/*
-Copyright: 1991–2023 Unicode, Inc.
+Copyright:
+ David Tolnay <dtolnay@gmail.com>
+ 1991–2023 Unicode, Inc.
 License: Expat and Unicode-3.0
 
 Files: rust-vendor/unicode-width/*
@@ -356,7 +358,9 @@ Copyright: 2016 Joe Wilm
 License: Expat
 
 Files: rust-vendor/regex-syntax/src/unicode_tables/*
-Copyright: 1991–2018 Unicode, Inc.
+Copyright:
+ 2014 The Rust Project Developers
+ 1991–2018 Unicode, Inc.
 License: Expat and Unicode-data
 
 License: Expat
