@@ -311,10 +311,6 @@ Copyright:
  2018 Akash Kurdekar
 License: Expat
 
-Files: rust-vendor/sysinfo/*
-Copyright: 2015 Guillaume Gomez
-License: Expat
-
 Files: rust-vendor/tempfile/*
 Copyright:
  2015 Steven Allen
@@ -342,7 +338,7 @@ License: Expat and Unicode-3.0
 Files: rust-vendor/unicode-width/*
 Copyright:
  2015 The Rust Project Developers
- 2012–2025 The Rust Project Developers
+ 2012–2026 The Rust Project Developers
 License: Expat
 Comment:
  Upstream notice from COPYRIGHT:
