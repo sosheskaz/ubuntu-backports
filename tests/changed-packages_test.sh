@@ -16,7 +16,7 @@ example_pr_bumping_one_manifest_builds_that_package() {
 	bump_version htop 3.5.4-1
 	commit "deps: update htop"
 
-	assert_eq '{"include":[{"package":"htop","series":"resolute"}]}' \
+	assert_eq '{"include":[{"package":"htop","series":"resolute","ppa":"backports"}]}' \
 		"$(scripts/changed-packages.sh --base main)"
 }
 
@@ -37,9 +37,19 @@ example_manual_run_selects_one_or_all_packages() {
 	add_manifest btop "resolute questing"
 	commit "initial"
 
-	assert_eq '{"include":[{"package":"htop","series":"resolute"}]}' \
+	assert_eq '{"include":[{"package":"htop","series":"resolute","ppa":"backports"}]}' \
 		"$(scripts/changed-packages.sh --package htop)"
-	assert_eq '{"include":[{"package":"btop","series":"resolute"},{"package":"btop","series":"questing"},{"package":"htop","series":"resolute"}]}' \
+	assert_eq '{"include":[{"package":"btop","series":"resolute","ppa":"backports"},{"package":"btop","series":"questing","ppa":"backports"},{"package":"htop","series":"resolute","ppa":"backports"}]}' \
+		"$(scripts/changed-packages.sh --all)"
+}
+
+example_each_target_names_the_ppa_it_uploads_to() {
+	new_repo
+	add_manifest htop resolute
+	add_go_manifest swys "resolute stonking"
+	commit "initial"
+
+	assert_eq '{"include":[{"package":"htop","series":"resolute","ppa":"backports"},{"package":"swys","series":"resolute","ppa":"ppa"},{"package":"swys","series":"stonking","ppa":"ppa"}]}' \
 		"$(scripts/changed-packages.sh --all)"
 }
 
@@ -55,7 +65,7 @@ test_two_changed_manifests_build_both() {
 	bump_version btop 1.4.0-1
 	commit "two bumps"
 
-	assert_eq '{"include":[{"package":"btop","series":"resolute"},{"package":"htop","series":"resolute"}]}' \
+	assert_eq '{"include":[{"package":"btop","series":"resolute","ppa":"backports"},{"package":"htop","series":"resolute","ppa":"backports"}]}' \
 		"$(scripts/changed-packages.sh --base main)"
 }
 
@@ -79,7 +89,7 @@ test_renamed_manifest_builds_new_name() {
 	git mv packages/htop.env packages/htop-renamed.env
 	commit "rename"
 
-	assert_eq '{"include":[{"package":"htop-renamed","series":"resolute"}]}' \
+	assert_eq '{"include":[{"package":"htop-renamed","series":"resolute","ppa":"backports"}]}' \
 		"$(scripts/changed-packages.sh --base main)"
 }
 
@@ -91,7 +101,35 @@ test_smoke_script_change_rebuilds_its_package() {
 	echo "# tweak" >>packages/htop.smoke.sh
 	commit "smoke"
 
-	assert_eq '{"include":[{"package":"htop","series":"resolute"}]}' \
+	assert_eq '{"include":[{"package":"htop","series":"resolute","ppa":"backports"}]}' \
+		"$(scripts/changed-packages.sh --base main)"
+}
+
+test_packaging_change_rebuilds_its_package() {
+	new_repo
+	add_manifest htop resolute
+	add_go_manifest swys resolute
+	commit "initial"
+	git switch -q -c packaging
+	printf 'README.md\n' >packages/swys/debian/docs
+	commit "packaging"
+
+	assert_eq '{"include":[{"package":"swys","series":"resolute","ppa":"ppa"}]}' \
+		"$(scripts/changed-packages.sh --base main)"
+}
+
+# The manifest stays, so the build must run and fail on the missing file
+# rather than pass by building nothing.
+test_deleted_packaging_file_rebuilds_its_package() {
+	new_repo
+	add_manifest htop resolute
+	add_go_manifest swys resolute
+	commit "initial"
+	git switch -q -c drop-control
+	git rm -q packages/swys/debian/control
+	commit "drop control"
+
+	assert_eq '{"include":[{"package":"swys","series":"resolute","ppa":"ppa"}]}' \
 		"$(scripts/changed-packages.sh --base main)"
 }
 
@@ -105,7 +143,7 @@ test_pipeline_change_rebuilds_everything_only_when_requested() {
 	commit "pipeline"
 
 	assert_eq '{"include":[]}' "$(scripts/changed-packages.sh --base main)"
-	assert_eq '{"include":[{"package":"btop","series":"resolute"},{"package":"htop","series":"resolute"}]}' \
+	assert_eq '{"include":[{"package":"btop","series":"resolute","ppa":"backports"},{"package":"htop","series":"resolute","ppa":"backports"}]}' \
 		"$(scripts/changed-packages.sh --base main --rebuild-all-on scripts/)"
 }
 
@@ -114,7 +152,7 @@ test_first_push_of_a_branch_selects_everything() {
 	add_manifest htop resolute
 	commit "initial"
 
-	assert_eq '{"include":[{"package":"htop","series":"resolute"}]}' \
+	assert_eq '{"include":[{"package":"htop","series":"resolute","ppa":"backports"}]}' \
 		"$(scripts/changed-packages.sh --base 0000000000000000000000000000000000000000)"
 }
 
@@ -134,40 +172,83 @@ test_manifest_errors_name_the_problem() {
 	add_manifest htop resolute
 	commit "initial"
 
-	write_manifest htop $'# renovate: suite=forky depName=htop\n\nDEBIAN_VERSION=3.5.3-1\nSOURCE=debian-backport\nSERIES=resolute'
+	write_manifest htop $'# renovate: suite=forky depName=htop\n\nDEBIAN_VERSION=3.5.3-1\nSOURCE=debian-backport\nPPA=backports\nSERIES=resolute'
 	assert_fails "must be the line right after" scripts/changed-packages.sh --package htop
 
-	write_manifest htop $'# renovate: suite=forky depName=htop\nDEBIAN_VERSION="3.5.3-1"\nSOURCE=debian-backport\nSERIES=resolute'
+	write_manifest htop $'# renovate: suite=forky depName=htop\nDEBIAN_VERSION="3.5.3-1"\nSOURCE=debian-backport\nPPA=backports\nSERIES=resolute'
 	assert_fails "invalid DEBIAN_VERSION" scripts/changed-packages.sh --package htop
 
-	write_manifest htop $'# renovate: suite=forky depName=htop\nDEBIAN_VERSION=3.5.3-1\nSOURCE=upstream-tarball\nSERIES=resolute'
+	write_manifest htop $'# renovate: suite=forky depName=htop\nDEBIAN_VERSION=3.5.3-1\nSOURCE=upstream-tarball\nPPA=backports\nSERIES=resolute'
 	assert_fails "unsupported SOURCE" scripts/changed-packages.sh --package htop
 
-	write_manifest htop $'# renovate: suite=forky depName=htop\nDEBIAN_VERSION=3.5.3-1\nSOURCE=debian-backport\nSERIES=resolute\nPATCHES=yes'
+	write_manifest htop $'# renovate: suite=forky depName=htop\nDEBIAN_VERSION=3.5.3-1\nSOURCE=debian-backport\nPPA=backports\nSERIES=resolute\nPATCHES=yes'
 	assert_fails "unknown key PATCHES" scripts/changed-packages.sh --package htop
 
-	write_manifest htop $'DEBIAN_VERSION=3.5.3-1\nSOURCE=debian-backport\nSERIES=resolute'
+	write_manifest htop $'DEBIAN_VERSION=3.5.3-1\nSOURCE=debian-backport\nPPA=backports\nSERIES=resolute'
 	assert_fails "missing '# renovate:" scripts/changed-packages.sh --package htop
 
-	write_manifest htop $'# renovate: suite=forky depName=htop\nDEBIAN_VERSION=3.5.3-1\nSOURCE=debian-backport\nSERIES='
+	write_manifest htop $'# renovate: suite=forky depName=htop\nDEBIAN_VERSION=3.5.3-1\nSOURCE=debian-backport\nPPA=backports\nSERIES='
 	assert_fails "SERIES is empty" scripts/changed-packages.sh --package htop
 
-	write_manifest htop $'# renovate: suite=forky depName=htop\nDEBIAN_VERSION=3.5.3-1\nSOURCE=debian-backport\nSERIES=$(touch /tmp/pwned)'
+	write_manifest htop $'# renovate: suite=forky depName=htop\nDEBIAN_VERSION=3.5.3-1\nSOURCE=debian-backport\nPPA=backports\nSERIES=$(touch /tmp/pwned)'
 	assert_fails "invalid series" scripts/changed-packages.sh --package htop
 
-	write_manifest htop $'# renovate: suite=forky depName=htop\nDEBIAN_VERSION=3.5.3-1\nSOURCE=debian-backport\nSERIES=resolute\nRUST_VENDOR=yes'
+	write_manifest htop $'# renovate: suite=forky depName=htop\nDEBIAN_VERSION=3.5.3-1\nSOURCE=debian-backport\nSERIES=resolute'
+	assert_fails "PPA must name one of this repository's PPAs" scripts/changed-packages.sh --package htop
+
+	write_manifest htop $'# renovate: suite=forky depName=htop\nDEBIAN_VERSION=3.5.3-1\nSOURCE=debian-backport\nPPA=sosheskaz/backports\nSERIES=resolute'
+	assert_fails "PPA must name one of this repository's PPAs" scripts/changed-packages.sh --package htop
+
+	write_manifest htop $'# renovate: suite=forky depName=htop\nDEBIAN_VERSION=3.5.3-1\nSOURCE=debian-backport\nPPA=backports\nREVISION=2\nSERIES=resolute'
+	assert_fails "are for SOURCE=go-release" scripts/changed-packages.sh --package htop
+
+	write_manifest htop $'# renovate: suite=forky depName=htop\nDEBIAN_VERSION=3.5.3-1\nSOURCE=debian-backport\nPPA=backports\nSERIES=resolute\nRUST_VENDOR=yes'
 	assert_fails "RUST_VENDOR must be 0 or 1" scripts/changed-packages.sh --package htop
 
-	write_manifest htop $'# renovate: suite=forky depName=htop\nDEBIAN_VERSION=3.5.3-1\nSOURCE=debian-backport\nSERIES=resolute\nRUST_TOOLCHAIN=1.97'
+	write_manifest htop $'# renovate: suite=forky depName=htop\nDEBIAN_VERSION=3.5.3-1\nSOURCE=debian-backport\nPPA=backports\nSERIES=resolute\nRUST_TOOLCHAIN=1.97'
 	assert_fails "RUST_TOOLCHAIN requires RUST_VENDOR=1" scripts/changed-packages.sh --package htop
 
-	write_manifest htop $'# renovate: suite=forky depName=htop\nDEBIAN_VERSION=3.5.3-1\nSOURCE=debian-backport\nSERIES=resolute\nRUST_VENDOR=1\nRUST_TOOLCHAIN=latest'
+	write_manifest htop $'# renovate: suite=forky depName=htop\nDEBIAN_VERSION=3.5.3-1\nSOURCE=debian-backport\nPPA=backports\nSERIES=resolute\nRUST_VENDOR=1\nRUST_TOOLCHAIN=latest'
 	assert_fails "invalid RUST_TOOLCHAIN" scripts/changed-packages.sh --package htop
+}
+
+test_go_release_manifest_errors_name_the_problem() {
+	new_repo
+	local comment='# renovate: datasource=github-release-attachments depName=sosheskaz/swys'
+	local rest=$'SOURCE=go-release\nPPA=ppa\nSERIES=resolute'
+
+	# Renovate matches the tag and the digest as one block.
+	write_manifest swys "$comment"$'\nUPSTREAM_TAG=v0.5.1\n\nSOURCE_SHA256='"$SHA"$'\n'"$rest"
+	assert_fails "SOURCE_SHA256= must be the line right after UPSTREAM_TAG=" scripts/changed-packages.sh --package swys
+
+	write_manifest swys "$comment"$'\nUPSTREAM_TAG=v0.5.1'
+	assert_fails "SOURCE_SHA256= must be the line right after UPSTREAM_TAG=" scripts/changed-packages.sh --package swys
+
+	write_manifest swys "$comment"$'\nUPSTREAM_TAG="v0.5.1"\nSOURCE_SHA256='"$SHA"$'\n'"$rest"
+	assert_fails "invalid UPSTREAM_TAG" scripts/changed-packages.sh --package swys
+
+	write_manifest swys "$comment"$'\nUPSTREAM_TAG=v0.5.1\nSOURCE_SHA256='"${SHA:0:40}"$'\n'"$rest"
+	assert_fails "invalid SOURCE_SHA256" scripts/changed-packages.sh --package swys
+
+	write_manifest swys $'# renovate: datasource=github-release-attachments depName=swys\nUPSTREAM_TAG=v0.5.1\nSOURCE_SHA256='"$SHA"$'\n'"$rest"
+	assert_fails "invalid depName 'swys' (expected <owner>/<repo>)" scripts/changed-packages.sh --package swys
+
+	write_manifest swys $'# renovate: suite=forky depName=swys\nDEBIAN_VERSION=0.5.1-1\n'"$rest"
+	assert_fails "missing '# renovate: datasource=github-release-attachments" scripts/changed-packages.sh --package swys
+
+	write_manifest swys "$comment"$'\nUPSTREAM_TAG=v0.5.1\nSOURCE_SHA256='"$SHA"$'\n'"$rest"$'\nSOURCE_PACKAGE=swys-src'
+	assert_fails "are for SOURCE=debian-backport" scripts/changed-packages.sh --package swys
+
+	write_manifest swys "$comment"$'\nUPSTREAM_TAG=v0.5.1\nSOURCE_SHA256='"$SHA"$'\n'"$rest"$'\nREVISION=0'
+	assert_fails "invalid REVISION" scripts/changed-packages.sh --package swys
+
+	write_manifest swys "$comment"$'\nUPSTREAM_TAG=v0.5.1\nSOURCE_SHA256='"$SHA"$'\n'"$rest"$'\nRUST_VENDOR=1'
+	assert_fails "RUST_VENDOR and RUST_TOOLCHAIN are for SOURCE=debian-backport" scripts/changed-packages.sh --package swys
 }
 
 test_manifest_accepts_epochs_and_source_package_override() {
 	new_repo
-	write_manifest libfoo-bin $'# renovate: suite=sid depName=libfoo-bin\nDEBIAN_VERSION=1:2.0~rc1-3\nSOURCE=debian-backport\nSERIES="resolute"\nSOURCE_PACKAGE=libfoo'
+	write_manifest libfoo-bin $'# renovate: suite=sid depName=libfoo-bin\nDEBIAN_VERSION=1:2.0~rc1-3\nSOURCE=debian-backport\nPPA=backports\nSERIES="resolute"\nSOURCE_PACKAGE=libfoo'
 	commit "initial"
 
 	(
@@ -186,7 +267,7 @@ test_manifest_accepts_epochs_and_source_package_override() {
 
 test_manifest_accepts_vendored_rust_with_a_versioned_toolchain() {
 	new_repo
-	write_manifest dust $'# renovate: suite=forky depName=du-dust\nDEBIAN_VERSION=1.2.7-1\nSOURCE=debian-backport\nSOURCE_PACKAGE=rust-du-dust\nSERIES="resolute"\nRUST_VENDOR=1\nRUST_TOOLCHAIN=1.97'
+	write_manifest dust $'# renovate: suite=forky depName=du-dust\nDEBIAN_VERSION=1.2.7-1\nSOURCE=debian-backport\nPPA=backports\nSOURCE_PACKAGE=rust-du-dust\nSERIES="resolute"\nRUST_VENDOR=1\nRUST_TOOLCHAIN=1.97'
 	commit "initial"
 
 	(
@@ -231,8 +312,22 @@ add_manifest() {
 	write_manifest "$1" "# renovate: suite=forky depName=$1
 DEBIAN_VERSION=1.0-1
 SOURCE=debian-backport
+PPA=backports
 SERIES=\"$2\""
 	printf '#!/bin/sh\n%s --version\n' "$1" >"packages/$1.smoke.sh"
+}
+
+readonly SHA=5b1d1a9553d82b6ec4c3791aa85c882698c49b662d26ae0d3483d55131644d16
+
+add_go_manifest() {
+	write_manifest "$1" "# renovate: datasource=github-release-attachments depName=sosheskaz/$1
+UPSTREAM_TAG=v0.5.1
+SOURCE_SHA256=$SHA
+SOURCE=go-release
+PPA=ppa
+SERIES=\"$2\""
+	mkdir -p "packages/$1/debian"
+	printf 'Source: %s\n' "$1" >"packages/$1/debian/control"
 }
 
 bump_version() { sed -i.bak "s/^DEBIAN_VERSION=.*/DEBIAN_VERSION=$2/" "packages/$1.env" && rm "packages/$1.env.bak"; }

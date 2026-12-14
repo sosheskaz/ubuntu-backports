@@ -54,6 +54,8 @@ jobs:
         if: github.event_name == 'pull_request'
         env:
           MISE_AUTO_INSTALL: 'false'
+          # For go-release lookups of public GitHub releases; read-only here.
+          GITHUB_COM_TOKEN: ${{ github.token }}
         run: mise run test:renovate
 
       # Token scoped to what renovate needs (workflows:write covers

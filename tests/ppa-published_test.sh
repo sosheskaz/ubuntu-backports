@@ -41,6 +41,20 @@ published=true" "$out"
 	assert_eq 3 "$(calls ppa)"
 }
 
+example_looks_up_each_package_in_its_own_ppa() {
+	new_ppa
+	printf '%s\n' '# renovate: datasource=github-release-attachments depName=sosheskaz/swys' \
+		'UPSTREAM_TAG=v0.5.1' "SOURCE_SHA256=$(printf 'ab%.0s' {1..32})" \
+		'SOURCE=go-release' 'PPA=ppa' 'SERIES="resolute"' >packages/swys.env
+	respond ppa "http 200 $EMPTY"
+	check swys resolute
+	assert_eq 0 "$status"
+	assert_eq "version=0.5.1-0ppa1~ubuntu26.04.1
+published=false" "$out"
+	assert_contains "https://api.launchpad.net/devel/~sosheskaz/+archive/ubuntu/ppa ws.op=getPublishedSources source_name=swys exact_match=true version=0.5.1-0ppa1~ubuntu26.04.1 distro_series=$RESOLUTE" \
+		"$(cat fake/requests)"
+}
+
 # --- Transient failures are retried until the deadline ------------------------
 
 test_wait_retries_transient_ppa_errors() {
@@ -210,12 +224,13 @@ new_ppa() {
 	cp -R "$repo_root/scripts" scripts
 	mkdir packages fake bin
 	printf '%s\n' '# renovate: suite=forky depName=htop' 'DEBIAN_VERSION=3.5.3-1' \
-		'SOURCE=debian-backport' 'SERIES="resolute"' >packages/htop.env
+		'SOURCE=debian-backport' 'PPA=backports' 'SERIES="resolute"' >packages/htop.env
 	respond series 'http 200 {"name": "resolute", "version": "26.04"}'
 	: >fake/calls
+	: >fake/requests
 	write_fake_curl
 	export PATH="$scratch/bin:$PATH" FAKE_DIR="$scratch/fake" PPA_POLL_INTERVAL=1 LP_RETRY_DELAYS='0 0'
-	export LP_USER=sosheskaz PPA_NAME=backports GITHUB_OUTPUT="$scratch/github_output"
+	export LP_USER=sosheskaz GITHUB_OUTPUT="$scratch/github_output"
 	: >"$GITHUB_OUTPUT"
 }
 
@@ -234,18 +249,20 @@ calls() { grep -cx "$1" fake/calls || true; }
 write_fake_curl() {
 	cat >bin/curl <<'EOF'
 #!/usr/bin/env bash
-out=/dev/stdout url='' fail=false fresh=false
+out=/dev/stdout url='' fail=false fresh=false data=()
 while (($#)); do
 	case $1 in
 	--output) out=$2 && shift ;;
 	--header) [[ $2 == 'Cache-Control: no-cache' ]] && fresh=true; shift ;;
 	--fail) fail=true ;;
-	--write-out | --connect-timeout | --max-time | --data-urlencode) shift ;;
+	--data-urlencode) data+=("$2") && shift ;;
+	--write-out | --connect-timeout | --max-time) shift ;;
 	-*) ;;
 	*) url=$1 ;;
 	esac
 	shift
 done
+echo "$url ${data[*]}" >>"$FAKE_DIR/requests"
 case $url in
 */+archive/*) endpoint=ppa ;;
 */devel/ubuntu/*) endpoint=series ;;
