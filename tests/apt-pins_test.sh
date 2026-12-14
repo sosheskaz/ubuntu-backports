@@ -78,6 +78,14 @@ test "$(candidate golang-1.27-go)" = 1.27.4-1
 apt-get -s install htop >"$work/install.log"
 grep -F "Inst htop ($ppa " "$work/install.log"
 
+# The README's example of opting into another package, by its binary name.
+awk '/^# also in \/etc\/apt\/preferences.d\/sosheskaz-backports$/ { copy=1; next }
+	copy && /^```$/ { exit } copy { print }' "$repo_root/README.md" >"$work/etc/preferences.d/another"
+grep -qx 'Package: du-dust' "$work/etc/preferences.d/another"
+test "$(candidate du-dust)" = 1.2.7-1
+test "$(candidate htop)" = "$ppa"
+rm -- "$work/etc/preferences.d/another"
+
 { printf 'Status: install ok installed\n'; package_record htop "$ppa"; } >"$work/status"
 write_archive ubuntu resolute-backports Ubuntu "$backports_flags" < <(package_record htop "$newer")
 apt-get update --error-on=any >"$work/apt-update.log" || { cat "$work/apt-update.log" >&2; exit 1; }

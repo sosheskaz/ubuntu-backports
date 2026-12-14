@@ -91,6 +91,25 @@ regular archive. A package only available from the PPA, such as the Go 1.27
 toolchain on Ubuntu 26.04, can still be installed by name or pulled in as a
 dependency. APT may also update already installed PPA packages at priority 100.
 
+To opt into another package, add both stanzas again under its binary package
+name, the name `apt install` takes. That isn't always the name in the tables
+above: dust's binary package is `du-dust`.
+
+```text
+# also in /etc/apt/preferences.d/sosheskaz-backports
+Package: du-dust
+Pin: release o=LP-PPA-sosheskaz-backports
+Pin-Priority: 500
+
+Package: du-dust
+Pin: release o=Ubuntu,a=resolute-backports
+Pin-Priority: 500
+```
+
+A stanza for a name no package has, such as `dust`, matches nothing, so the
+PPA's version keeps priority 100 and Ubuntu's stays the candidate. Check with
+`apt-cache policy du-dust`.
+
 To return to Ubuntu packages, disable the PPA source, remove
 `/etc/apt/preferences.d/sosheskaz-backports`, and run `sudo apt update`. Use
 `apt-cache policy htop` to find the Ubuntu version. If it is older than the
