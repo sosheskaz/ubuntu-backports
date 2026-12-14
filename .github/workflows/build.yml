@@ -100,9 +100,11 @@ jobs:
     # Launchpad's builders. Without it PID 1 is `tail -f /dev/null`, which
     # never reaps, so a test that waits for a killed process group to vanish
     # (swys's suspended-prompt tests) sees its zombies as survivors.
+    # Go's ThreadSanitizer tests must be able to turn off ASLR on some runners.
+    # Grant the seccomp exception only to the Go toolchain builds.
     container:
       image: ubuntu:${{ matrix.target.series }}
-      options: --init
+      options: --init ${{ startsWith(matrix.target.package, 'golang-') && '--security-opt seccomp=unconfined' || '' }}
     permissions:
       contents: read
     env:
@@ -117,6 +119,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Check that the container can turn off ASLR
+        if: startsWith(matrix.target.package, 'golang-')
+        run: |
+          echo "vm.mmap_rnd_bits=$(cat /proc/sys/vm/mmap_rnd_bits 2>/dev/null || echo unknown)"
+          setarch "$(uname -m)" -R true
 
       - name: Name the build tools cache
         id: apt-cache
