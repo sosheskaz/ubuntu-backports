@@ -31,6 +31,27 @@ published=true" "$out"
 published=true" "$(cat "$GITHUB_OUTPUT")"
 }
 
+example_releases_a_packaging_fix_at_the_same_debian_version() {
+	new_ppa
+	printf 'PPA_REVISION=2\n' >>packages/htop.env
+	local revised=${VERSION%1}2
+	# The Ubuntu CI runner also verifies APT's ordering with the native comparator.
+	if [[ $(uname -s) == Linux ]]; then
+		dpkg --compare-versions "$VERSION" lt "$revised"
+		dpkg --compare-versions "$revised" lt "${VERSION%~ppa1}"
+	fi
+	respond ppa "http 200 $PENDING" "http 200 ${PENDING/"$VERSION"/"$revised"}"
+	check htop resolute
+	assert_eq 0 "$status"
+	assert_eq "version=$revised
+published=false" "$out"
+
+	check htop resolute
+	assert_eq 0 "$status"
+	assert_eq "version=$revised
+published=true" "$out"
+}
+
 example_waits_for_launchpad_to_accept_an_upload() {
 	new_ppa
 	respond ppa "http 200 $EMPTY" "http 200 $EMPTY" "http 200 $PENDING"
