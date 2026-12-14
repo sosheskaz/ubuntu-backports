@@ -1,0 +1,17 @@
+Source: swys
+Section: admin
+Priority: optional
+Maintainer: @MAINTAINER@
+Build-Depends: debhelper-compat (= 13), @GO_BUILD_DEPENDS@
+Standards-Version: 4.7.4
+Homepage: https://github.com/sosheskaz/swys
+Rules-Requires-Root: no
+
+Package: swys
+Architecture: any
+Depends: ${misc:Depends}, ${shlibs:Depends}
+Static-Built-Using: ${go:Static-Built-Using}
+Description: sysadmin's Swiss Army knife
+ SwYS brings networking, protocols, keys, certificates and cryptography into
+ one command-line tool: inspect an endpoint, resolve a name, exchange bytes,
+ or prepare a local test identity.

@@ -34,7 +34,7 @@ cat "$endpoint.json" >"$out"
 printf '200'
 SH
 chmod +x scripts/ppa-published.sh bin/curl
-export PATH="$work/bin:$PATH" LP_USER=sosheskaz PPA_NAME=backports
+export PATH="$work/bin:$PATH" LP_USER=sosheskaz
 export GITHUB_OUTPUT="$work/output"
 
 readonly name=htop version=3.5.3-1~bpo26.04.1~ppa1

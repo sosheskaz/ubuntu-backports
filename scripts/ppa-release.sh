@@ -14,18 +14,20 @@ mode=${4:-}
 [[ $# -le 4 && ( -z $mode || $mode == --install ) ]] || die "$usage"
 [[ $arch == amd64 || $arch == arm64 ]] || die "$usage"
 [[ $package =~ $PACKAGE_NAME_RE ]] || die "invalid package name '$package'"
-[[ ${LP_USER:-} =~ $PACKAGE_NAME_RE && ${PPA_NAME:-} =~ $PACKAGE_NAME_RE ]] ||
-	die 'LP_USER and PPA_NAME must name a Launchpad PPA'
+[[ ${LP_USER:-} =~ $PACKAGE_NAME_RE ]] || die 'LP_USER must name the Launchpad PPA owner'
 manifest_load "packages/$package.env"
 manifest_targets "$series"
+[[ $MANIFEST_SOURCE == debian-backport && $MANIFEST_PPA == backports ]] ||
+	die "$package is not a Debian backport in ppa:$LP_USER/backports"
+ppa=$MANIFEST_PPA
 
 # Reuse the upload's exact-version calculation. Suppress its step outputs:
 # historical source acceptance and binary availability are separate results.
 lookup=$(env -u GITHUB_OUTPUT scripts/ppa-published.sh "$package" "$series")
 version=$(sed -n 's/^version=//p' <<<"$lookup")
 [[ $version =~ $DEBIAN_VERSION_RE ]] || die "upload lookup returned an invalid version"
-archive="$LP_API/~$LP_USER/+archive/ubuntu/$PPA_NAME"
-page="https://launchpad.net/~$LP_USER/+archive/ubuntu/$PPA_NAME/+packages"
+archive="$LP_API/~$LP_USER/+archive/ubuntu/$ppa"
+page="https://launchpad.net/~$LP_USER/+archive/ubuntu/$ppa/+packages"
 target="$MANIFEST_DEP_NAME $version / $series / $arch"
 gh_output version "$version"
 
@@ -110,7 +112,7 @@ fi
 # The API can mark a binary published before the publisher exposes the
 # suite's signed index. APT treats a missing Release as an error, so check
 # that transition separately. APT still verifies any metadata it downloads.
-uri="https://ppa.launchpadcontent.net/$LP_USER/$PPA_NAME/ubuntu"
+uri="https://ppa.launchpadcontent.net/$LP_USER/$ppa/ubuntu"
 index_status=$(curl --silent --show-error --head --location --max-time 20 --retry 2 \
 	--header 'Cache-Control: no-cache' --output /dev/null --write-out '%{http_code}' "$uri/dists/$series/InRelease") ||
 	die "$target: could not check APT InRelease. See $page"
@@ -157,7 +159,7 @@ installed=$(dpkg-query --show --showformat='${db:Status-Abbrev}${Version}' "$MAN
 [[ $installed == "ii $version" ]] || die "$target: dpkg reports '$installed'"
 hook="packages/$package.smoke.sh"
 if [[ -f $hook ]]; then
-	PACKAGE=$package DEBIAN_VERSION=$MANIFEST_DEBIAN_VERSION \
-		UPSTREAM_VERSION=$(upstream_version "$MANIFEST_DEBIAN_VERSION") BACKPORT_VERSION=$version "$hook"
+	PACKAGE=$package PACKAGE_VERSION=$version DEBIAN_VERSION=$MANIFEST_DEBIAN_VERSION \
+		UPSTREAM_VERSION=$MANIFEST_UPSTREAM_VERSION BACKPORT_VERSION=$version "$hook"
 fi
 report verified 'exact binary installed from the signed PPA and passed smoke checks'

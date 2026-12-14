@@ -4,7 +4,7 @@
 # SERIES defaults to the manifest's first. The source and binary packages are
 # copied to out/PACKAGE-SERIES/, also when a step fails.
 # Environment: DEBFULLNAME and DEBEMAIL (default: git's user.name and
-# user.email); LP_USER and PPA_NAME, if set, as build.yml passes them.
+# user.email); LP_USER, if set, as build.yml passes it.
 set -euo pipefail
 # shellcheck source=../../lib/container.sh
 . "$(dirname "$0")/../../lib/container.sh"
@@ -26,9 +26,7 @@ mkdir -p "$out"
 env=(-e "PACKAGE=$package" -e "SERIES=$series"
 	-e "DEBFULLNAME=${DEBFULLNAME:-$(git config user.name)}"
 	-e "DEBEMAIL=${DEBEMAIL:-$(git config user.email)}")
-for var in LP_USER PPA_NAME; do
-	if [[ -n ${!var:-} ]]; then env+=(-e "$var=${!var}"); fi
-done
+if [[ -n ${LP_USER:-} ]]; then env+=(-e "LP_USER=$LP_USER"); fi
 
 # As root in the stock image, like the build job; only out/ is mounted.
 git_files_tar |
