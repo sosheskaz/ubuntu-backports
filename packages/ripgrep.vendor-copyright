@@ -188,9 +188,7 @@ Files: rust-vendor/pcre2-sys/upstream/*
 Copyright: 1997-2024 University of Cambridge
 License: BSD-3-Clause-Cambridge
 Comment:
- PCRE2 10.46, written by Philip Hazel, as pcre2-sys bundles it. The
- vendored build has no libpcre2-dev, so pcre2-sys compiles this copy and
- links it into rg statically.
+ PCRE2 10.46, written by Philip Hazel, as pcre2-sys bundles it.
 
 Files: rust-vendor/pcre2-sys/upstream/deps/sljit/*
 Copyright: Zoltan Herczeg (hzmester@freemail.hu)

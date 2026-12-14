@@ -18,7 +18,7 @@ publishes the binaries.
 | Package | Debian suite | Ubuntu series | Why |
 |---|---|---|---|
 | [golang-1.27](packages/golang-1.27.env) | `forky` (testing) | `resolute` (26.04) | Go 1.27 toolchain (`/usr/lib/go-1.27/bin/go`); `resolute` has Go 1.26. `ppa:sosheskaz/ppa` builds with it. |
-| [ripgrep](packages/ripgrep.env) | `forky` (testing) | `resolute` (26.04) | Newer than resolute's 15.1.0; built from vendored crates with rustc 1.97 (see [Rust packages](#rust-packages)), with PCRE2 compiled in |
+| [ripgrep](packages/ripgrep.env) | `forky` (testing) | `resolute` (26.04) | Newer than resolute's 15.1.0; built from vendored crates with rustc 1.97 (see [Rust packages](#rust-packages)) |
 | [htop](packages/htop.env) | `forky` (testing) | `resolute` (26.04) | 3.5.x adds the `CONTAINER` column, the `DiskIORate` meter and `show_cpu_smt_labels` |
 | [dust](packages/dust.env) (`du-dust`) | `forky` (testing) | `resolute` (26.04) | Newer than resolute's 1.2.4; built from vendored crates (see [Rust packages](#rust-packages)) |
 | [fzf](packages/fzf.env) | upstream ([junegunn/fzf](https://github.com/junegunn/fzf)) | `resolute` (26.04) | Newer than resolute's 0.67.0; built from upstream releases, since Debian's packaging needs tools resolute lacks (see [Go programs from upstream](#go-programs-from-upstream)) |
