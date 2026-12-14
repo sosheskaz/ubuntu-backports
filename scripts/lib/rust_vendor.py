@@ -264,7 +264,12 @@ def add_copyright(vendor_dir, inventory_path, notices_path, copyright_path):
     ]
     if differences:
         die(f"{inventory_path}: review vendored notices for {', '.join(differences)}")
-    notices = Path(notices_path).read_text(encoding="utf-8").strip()
+    raw = Path(notices_path).read_text(encoding="utf-8")
+    notices = raw.strip()
+    # Appended as is: smoke-test.sh finds them by comparing this file's bytes
+    # with the end of the installed copyright file.
+    if raw != notices + "\n":
+        die(f"{notices_path}: must start with a stanza and end with one newline")
     if not notices.startswith("Files: rust-vendor/"):
         die(f"{notices_path}: expected DEP-5 stanzas for rust-vendor/")
     paths = {
@@ -278,7 +283,7 @@ def add_copyright(vendor_dir, inventory_path, notices_path, copyright_path):
         die(f"{notices_path}: notices do not cover {', '.join(missing)}")
     copyright = Path(copyright_path)
     original = copyright.read_text(encoding="utf-8").rstrip()
-    copyright.write_text(f"{original}\n\n{notices}\n", encoding="utf-8")
+    copyright.write_text(f"{original}\n\n{raw}", encoding="utf-8")
 
 
 def version_key(v):

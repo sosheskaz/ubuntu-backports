@@ -32,6 +32,12 @@ EOF
 	{ cat original; printf '\n'; cat notices; } >expected
 	cmp expected copyright
 
+	# The smoke test finds the notices by comparing the file's bytes with the
+	# end of the installed copyright file, so they must be appended unchanged.
+	{ cat notices; printf '\n'; } >padded
+	assert_fails 'padded: must start with a stanza and end with one newline' helper add-copyright rust-vendor inventory padded copyright
+	cmp expected copyright
+
 	sed 's|rust-vendor/tiny/|rust-vendor/other/|' notices >incomplete
 	assert_fails 'notices do not cover rust-vendor/tiny/*' helper add-copyright rust-vendor inventory incomplete copyright
 	cmp expected copyright
