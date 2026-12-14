@@ -26,6 +26,7 @@ series=${4:-}
 (($# <= 4)) || die "$usage"
 cd "$(dirname "$0")/.."
 helper="$PWD/scripts/lib/rust_vendor.py"
+std_license_mk="$PWD/packaging/rust/rust-std-license.mk"
 
 manifest_load "packages/$package.env"
 ((MANIFEST_RUST_VENDOR)) || die "$package does not set RUST_VENDOR=1"
@@ -136,6 +137,8 @@ else
 		vendored=$(CARGO_VENDOR_DIR=rust-vendor /usr/share/cargo/bin/dh-cargo-vendored-sources --output-expected)
 		[[ -n $vendored ]] || die "no vendored crate has code; vendoring failed"
 		python3 -I "$helper" rewrite-control debian/control "$toolchain" "$vendored" "$MANIFEST_RUST_VENDOR_BUILD_DEPENDS"
+		[[ ! -e debian/rust-std-license.mk ]] || die "$src $version already has debian/rust-std-license.mk"
+		cp -- "$std_license_mk" debian/
 		python3 -I "$helper" rewrite-rules debian/rules "$toolchain"
 	)
 fi

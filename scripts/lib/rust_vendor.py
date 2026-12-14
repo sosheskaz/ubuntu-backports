@@ -23,7 +23,8 @@ Usage: rust_vendor.py COMMAND ARGS...  (run with python3 -I)
   rewrite-control-trixie CONTROL VENDOR_DIR MSRV
       Use vendored crates and the Trixie backports toolchain.
   rewrite-rules RULES TOOLCHAIN
-      Point dh-cargo at rust-vendor/ and the chosen toolchain.
+      Point dh-cargo at rust-vendor/ and the chosen toolchain, and include
+      debian/rust-std-license.mk, which ships the Rust standard library's licence.
 
 TOOLCHAIN is an Ubuntu versioned toolchain such as 1.97, or empty for the
 series' default rustc.
@@ -469,6 +470,10 @@ def rewrite_control_trixie(control_path, vendor_dir, msrv):
 
 
 RULES_MARKER = "# ubuntu-backports: vendored Rust build"
+# rust-vendor.sh copies packaging/rust/rust-std-license.mk here; it defines
+# this target.
+STD_LICENSE_MK = "debian/rust-std-license.mk"
+STD_LICENSE_TARGET = "execute_after_dh_installdocs"
 
 
 def rewrite_rules(rules_path, toolchain):
@@ -483,6 +488,10 @@ def rewrite_rules(rules_path, toolchain):
         die(
             f"{rules_path}: already sets DH_ALWAYS_EXCLUDE; merge rust-vendor/ into it by hand"
         )
+    if re.search(rf"^{STD_LICENSE_TARGET}\s*:", text, re.MULTILINE):
+        die(
+            f"{rules_path}: already defines {STD_LICENSE_TARGET}; add {STD_LICENSE_MK}'s recipe to it by hand"
+        )
     lines = [
         RULES_MARKER,
         f"# Crates come from {VENDOR_DIR}/ (the orig-{VENDOR_DIR} tarball, vendored",
@@ -495,6 +504,8 @@ def rewrite_rules(rules_path, toolchain):
         "# Keep dh_clean out of the crates: their checksums cover Cargo.toml.orig.",
         f"export DH_ALWAYS_EXCLUDE = {VENDOR_DIR}/",
         "export UBUNTU_ENABLE_CARGO_AUDITABLE = 1",
+        "# Each binary package ships the Rust standard library's licence.",
+        f"include {STD_LICENSE_MK}",
     ]
     if toolchain:
         lines += [

@@ -251,6 +251,11 @@ Every vendored package must pass these checks:
 - Each executable embeds its crate list ([cargo-auditable](https://github.com/rust-secure-code/cargo-auditable)),
   the package ships its `Cargo.lock` in `/usr/share/doc/<package>/`, and with
   `RUST_TOOLCHAIN` set, its `Static-Built-Using` field names that rustc.
+- rustc links the Rust standard library into every executable, so each
+  package with one also ships the standard library's license, from the
+  toolchain's `libstd-rust-<version>-dev`, in
+  `/usr/share/doc/<package>/rust/copyright`
+  ([`packaging/rust/rust-std-license.mk`](packaging/rust/rust-std-license.mk)).
 
 What this means for the people installing these packages:
 

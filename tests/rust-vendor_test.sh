@@ -102,6 +102,8 @@ export CARGO_NET_OFFLINE = true
 # Keep dh_clean out of the crates: their checksums cover Cargo.toml.orig.
 export DH_ALWAYS_EXCLUDE = rust-vendor/
 export UBUNTU_ENABLE_CARGO_AUDITABLE = 1
+# Each binary package ships the Rust standard library's licence.
+include debian/rust-std-license.mk
 # Compile with rustc-1.97: dh-cargo's cargo runs the first rustc on PATH.
 export PATH := /usr/lib/rust-1.97/bin:$(PATH)
 
@@ -549,6 +551,8 @@ test_only_debcargo_packages_are_rewritten() {
 	# Ours would be overridden or would override Debian's: needs a person.
 	printf '#!/usr/bin/make -f\nexport DH_ALWAYS_EXCLUDE = CVS\n%%:\n\tdh $@ --buildsystem cargo\n' >rules
 	assert_fails 'already sets DH_ALWAYS_EXCLUDE' helper rewrite-rules rules 1.97
+	printf '#!/usr/bin/make -f\n%%:\n\tdh $@ --buildsystem cargo\nexecute_after_dh_installdocs:\n\ttrue\n' >rules
+	assert_fails 'already defines execute_after_dh_installdocs' helper rewrite-rules rules 1.97
 }
 
 # --- Fixtures ----------------------------------------------------------------
