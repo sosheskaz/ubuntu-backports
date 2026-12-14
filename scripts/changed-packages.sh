@@ -5,7 +5,7 @@
 # Usage:
 #   changed-packages.sh --base REF [--head REF] [--rebuild-all-on PATHSPEC]...
 #       Packages whose packages/<name>.env, packages/<name>.smoke.sh or
-#       packaging in packages/<name>/ changed between the merge base of REF
+#       vendor notices or packaging in packages/<name>/ changed between the merge base of REF
 #       and HEAD (default HEAD), deletions included. Packages whose
 #       manifest was deleted are skipped. If any --rebuild-all-on pathspec
 #       changed (the build pipeline itself), every package is included. A REF
@@ -78,7 +78,7 @@ diff)
 		# manifest check below drops names whose manifest is gone.
 		mapfile -t names < <(
 			git diff --name-only --no-renames "$base...$head" -- packages/ |
-				sed -nE -e 's#^packages/([^/]+)\.(env|smoke\.sh)$#\1#p' -e 's#^packages/([^/]+)/.*#\1#p' |
+				sed -nE -e 's#^packages/([^/]+)\.(env|smoke\.sh|vendor-copyright|vendor-inventory)$#\1#p' -e 's#^packages/([^/]+)/.*#\1#p' |
 				sort -u
 		)
 	fi
