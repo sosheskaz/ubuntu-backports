@@ -5,9 +5,11 @@
 #   debian-backport: deb datasource, depName, DEBIAN_VERSION and suite;
 #   go-release: github-release-attachments datasource, depName (the
 #     repository), UPSTREAM_TAG and SOURCE_SHA256 as the digest.
+#   go-upstream: github-releases datasource, depName (the repository),
+#     UPSTREAM_TAG and UPSTREAM_COMMIT as the digest.
 #
-# Runs Renovate's local platform (lookup dry run, no writes). go-release
-# lookups query GitHub, which Renovate skips without GITHUB_COM_TOKEN (any
+# Runs Renovate's local platform (lookup dry run, no writes). go-release and
+# go-upstream lookups query GitHub, which Renovate skips without GITHUB_COM_TOKEN (any
 # token that can read public releases).
 # The PR preview in renovate.yml merges the PR's config with the default
 # branch's, so a broken matcher in a PR can hide behind the old one; this
@@ -46,6 +48,7 @@ for manifest in packages/*.env; do
 	case $MANIFEST_SOURCE in
 	debian-backport) want="$MANIFEST_DEP_NAME=$MANIFEST_DEBIAN_VERSION@ (deb)" ;;
 	go-release) want="$MANIFEST_DEP_NAME=$MANIFEST_UPSTREAM_TAG@$MANIFEST_SOURCE_SHA256 (github-release-attachments)" ;;
+	go-upstream) want="$MANIFEST_DEP_NAME=$MANIFEST_UPSTREAM_TAG@$MANIFEST_UPSTREAM_COMMIT (github-releases)" ;;
 	esac
 	got="$dep=$value@$digest ($datasource)"
 	problem=''

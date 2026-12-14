@@ -7,7 +7,7 @@
 # dpkg reports it installed at that version. Vendored Rust packages
 # (RUST_VENDOR=1) must also embed their crate list in every executable and
 # ship the Cargo.lock they were built from, and RUST_TOOLCHAIN must be the
-# rustc that built them. Go release packages (SOURCE=go-release) must ship
+# rustc that built them. Go packages (SOURCE=go-release or go-upstream) must ship
 # the Go runtime's license. If packages/PACKAGE.smoke.sh exists, it runs
 # afterwards with PACKAGE, UPSTREAM_VERSION (the upstream release's own
 # version string) and PACKAGE_VERSION set, and for SOURCE=debian-backport
@@ -80,10 +80,10 @@ if ((MANIFEST_RUST_VENDOR)); then
 		die "no package records rustc-$MANIFEST_RUST_TOOLCHAIN in Static-Built-Using; the build used another rustc"
 fi
 
-# A go-release binary links the Go runtime statically, and Go's license asks
+# A Go package's binary links the Go runtime statically, and Go's license asks
 # binary redistributions to carry its notice and terms. Read the .deb, as
 # above: the container may skip /usr/share/doc when installing.
-if [[ $MANIFEST_SOURCE == go-release ]]; then
+if [[ $MANIFEST_SOURCE == go-release || $MANIFEST_SOURCE == go-upstream ]]; then
 	for deb in "${debs[@]}"; do
 		name=$(dpkg-deb --field "$deb" Package)
 		contents=$(mktemp -d)
@@ -105,6 +105,9 @@ if [[ -f $hook ]]; then
 		UPSTREAM_VERSION="${MANIFEST_RELEASE_VERSION:-$MANIFEST_UPSTREAM_VERSION}")
 	if [[ $MANIFEST_SOURCE == debian-backport ]]; then
 		hook_env+=(DEBIAN_VERSION="$MANIFEST_DEBIAN_VERSION" BACKPORT_VERSION="$version")
+	fi
+	if [[ $MANIFEST_SOURCE == go-upstream ]]; then
+		hook_env+=(GO_TOOLCHAIN="$MANIFEST_GO_TOOLCHAIN")
 	fi
 	env "${hook_env[@]}" "$hook"
 fi

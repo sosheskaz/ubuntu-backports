@@ -44,6 +44,20 @@
       datasourceTemplate: 'github-release-attachments',
       versioningTemplate: 'semver',
     },
+    {
+      // SOURCE=go-upstream manifests: a GitHub release tag and the commit it
+      // points to, updated together. The build fetches the tag and refuses
+      // any other commit. See README "Go programs from upstream".
+      customType: 'regex',
+      managerFilePatterns: [
+        '/^packages/[^/]+\\.env$/',
+      ],
+      matchStrings: [
+        '#\\s*renovate:\\s*datasource=github-releases\\s+depName=(?<depName>\\S+)\\s*\\n\\s*UPSTREAM_TAG=(?<currentValue>\\S+)\\s*\\n\\s*UPSTREAM_COMMIT=(?<currentDigest>[0-9a-f]{40})',
+      ],
+      datasourceTemplate: 'github-releases',
+      versioningTemplate: 'semver',
+    },
   ],
   packageRules: [
     {
@@ -80,6 +94,20 @@
       ],
       minimumReleaseAge: null,
       semanticCommitScope: 'ppa',
+      automerge: false,
+    },
+    {
+      // The mise manager also uses github-releases, so match the manager
+      // too. The default soak period (above) applies: these are other
+      // people's releases.
+      description: 'Go programs built from upstream releases into ppa:sosheskaz/backports: one reviewed PR per release; merging uploads it.',
+      matchManagers: [
+        'custom.regex',
+      ],
+      matchDatasources: [
+        'github-releases',
+      ],
+      semanticCommitScope: 'backport',
       automerge: false,
     },
     {
