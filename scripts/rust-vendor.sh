@@ -11,8 +11,9 @@
 # code), and Debian's packaging changed to build from them (with RUST_TOOLCHAIN's
 # rustc, if set).
 #
-# Environment: LP_USER and PPA_NAME, if set, let it reuse a vendor tarball the
-# PPA already has for this upstream version (see reuse_published_orig).
+# Environment: LP_USER, if set, lets it reuse a vendor tarball the package's
+# PPA (the manifest's PPA=) already has for this upstream version (see
+# reuse_published_orig).
 set -euo pipefail
 # shellcheck source=scripts/lib/common.sh
 . "$(dirname "$0")/lib/common.sh"
@@ -88,12 +89,11 @@ vendor_tar="${src}_${upstream}.orig-rust-vendor.tar.xz"
 tar -C "$work" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --format=pax \
 	--pax-option=exthdr.name=%d/PaxHeaders/%f,delete=atime,delete=ctime \
 	-cf - rust-vendor | xz -6 -T1 -c >"$work/$vendor_tar"
-if [[ -n ${LP_USER:-}${PPA_NAME:-} ]]; then
-	[[ ${LP_USER:-} =~ $PACKAGE_NAME_RE && ${PPA_NAME:-} =~ $PACKAGE_NAME_RE ]] ||
-		die "LP_USER and PPA_NAME must both be set and valid (repository variables, see README)"
-	reuse_published_orig "$LP_USER" "$PPA_NAME" "$work/$vendor_tar" "$work/rust-vendor"
+if [[ -n ${LP_USER:-} ]]; then
+	[[ $LP_USER =~ $PACKAGE_NAME_RE ]] || die "LP_USER is invalid (repository variable, see README)"
+	reuse_published_orig "$LP_USER" "$MANIFEST_PPA" "$work/$vendor_tar" "$work/rust-vendor"
 else
-	log "LP_USER/PPA_NAME not set; not checking the PPA for an earlier $vendor_tar"
+	log "LP_USER not set; not checking the $MANIFEST_PPA PPA for an earlier $vendor_tar"
 fi
 # Unpack the tarball that ships, not the directory it came from.
 tar -C "$tree" -xJf "$work/$vendor_tar"

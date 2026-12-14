@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # Print the build matrix for package manifests as compact JSON:
-#   {"include":[{"package":"htop","series":"resolute"}]}
+#   {"include":[{"package":"htop","series":"resolute","ppa":"backports"}]}
 #
 # Usage:
 #   changed-packages.sh --base REF [--head REF] [--rebuild-all-on PATHSPEC]...
-#       Packages whose packages/<name>.env or .smoke.sh changed
-#       between the merge base of REF and HEAD (default HEAD). Deleted
-#       manifests are skipped. If any --rebuild-all-on pathspec changed (the
-#       build pipeline itself), every package is included. A REF of all zeros
-#       (first push of a branch) or one that is not in the local history also
-#       selects every package.
+#       Packages whose packages/<name>.env, packages/<name>.smoke.sh or
+#       packaging in packages/<name>/ changed between the merge base of REF
+#       and HEAD (default HEAD), deletions included. Packages whose
+#       manifest was deleted are skipped. If any --rebuild-all-on pathspec
+#       changed (the build pipeline itself), every package is included. A REF
+#       of all zeros (first push of a branch) or one that is not in the local
+#       history also selects every package.
 #   changed-packages.sh --all
 #   changed-packages.sh --package NAME
 set -euo pipefail
@@ -72,11 +73,12 @@ diff)
 		log "build pipeline changed; selecting all packages"
 		mapfile -t names < <(all_packages)
 	else
-		# --no-renames: a renamed manifest shows as delete + add, and only the
-		# add survives --diff-filter=d.
+		# Deleted paths count: a package whose packaging lost a file must
+		# rebuild. --no-renames shows a renamed manifest as delete + add. The
+		# manifest check below drops names whose manifest is gone.
 		mapfile -t names < <(
-			git diff --name-only --no-renames --diff-filter=d "$base...$head" -- packages/ |
-				sed -nE 's#^packages/([^/]+)\.(env|smoke\.sh)$#\1#p' |
+			git diff --name-only --no-renames "$base...$head" -- packages/ |
+				sed -nE -e 's#^packages/([^/]+)\.(env|smoke\.sh)$#\1#p' -e 's#^packages/([^/]+)/.*#\1#p' |
 				sort -u
 		)
 	fi
@@ -85,14 +87,14 @@ esac
 
 entries=()
 for name in "${names[@]}"; do
-	# A smoke script can change while its manifest is being deleted.
+	# Skips packages whose manifest was deleted or renamed away.
 	[[ -f packages/$name.env ]] || continue
 	manifest_load "packages/$name.env"
 	for series in "${MANIFEST_SERIES[@]}"; do
-		entries+=("$name" "$series")
+		entries+=("$name" "$series" "$MANIFEST_PPA")
 	done
 done
 
 jq -cn '$ARGS.positional as $a
-	| {include: [range(0; $a | length; 2) | {package: $a[.], series: $a[. + 1]}]}' \
+	| {include: [range(0; $a | length; 3) | {package: $a[.], series: $a[. + 1], ppa: $a[. + 2]}]}' \
 	--args "${entries[@]}"

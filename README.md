@@ -1,22 +1,50 @@
 # ubuntu-backports
 
-Automated backports of selected packages from Debian to Ubuntu, published
-through one Launchpad PPA: [`ppa:sosheskaz/backports`](https://launchpad.net/~sosheskaz/+archive/ubuntu/backports).
+Automated Ubuntu packages, published through two Launchpad PPAs:
 
-When Debian publishes a new version of a tracked package, Renovate opens a pull
-request. CI builds the backport and smoke-tests it on amd64 and arm64.
-Merging the pull request signs the source package and uploads it to
-Launchpad, which builds and publishes the binaries.
+| PPA | What it carries |
+|---|---|
+| [`ppa:sosheskaz/backports`](https://launchpad.net/~sosheskaz/+archive/ubuntu/backports) | Selected packages backported from Debian, with Debian's packaging unmodified. |
+| [`ppa:sosheskaz/ppa`](https://launchpad.net/~sosheskaz/+archive/ubuntu/ppa) | Software I write, built from its GitHub releases. |
+
+When Debian or an upstream project publishes a new version of a tracked
+package, Renovate opens a pull request. CI builds the package and
+smoke-tests it on amd64 and arm64. Merging the pull request signs the source
+package and uploads it to the package's PPA, where Launchpad builds and
+publishes the binaries.
+
+### `ppa:sosheskaz/backports`
 
 | Package | Debian suite | Ubuntu series | Why |
 |---|---|---|---|
-| [golang-1.27](packages/golang-1.27.env) | `forky` (testing) | `resolute` (26.04) | Go 1.27 toolchain (`/usr/lib/go-1.27/bin/go`); `resolute` has Go 1.26, and Go programs that need 1.27 cannot build without it |
+| [golang-1.27](packages/golang-1.27.env) | `forky` (testing) | `resolute` (26.04) | Go 1.27 toolchain (`/usr/lib/go-1.27/bin/go`); `resolute` has Go 1.26. `ppa:sosheskaz/ppa` builds with it. |
 | [htop](packages/htop.env) | `forky` (testing) | `resolute` (26.04) | 3.5.x adds the `CONTAINER` column, the `DiskIORate` meter and `show_cpu_smt_labels` |
 | [dust](packages/dust.env) (`du-dust`) | `forky` (testing) | `resolute` (26.04) | Newer than resolute's 1.2.4; built from vendored crates (see [Rust packages](#rust-packages)) |
 
-## Using the PPA
+### `ppa:sosheskaz/ppa`
 
-The PPA carries every package in this repository. **Pin it below the Ubuntu
+| Package | Upstream | Ubuntu series |
+|---|---|---|
+| [healthchecksio-cli](packages/healthchecksio-cli.env) | [sosheskaz/healthchecksio-cli](https://github.com/sosheskaz/healthchecksio-cli): ping healthchecks.io checks from the command line | `resolute` (26.04) |
+| [swys](packages/swys.env) | [sosheskaz/swys](https://github.com/sosheskaz/swys): a sysadmin's Swiss Army knife | `resolute` (26.04) |
+
+## Using `ppa:sosheskaz/ppa`
+
+Nothing in it replaces an Ubuntu package, so it needs no pinning:
+
+```sh
+sudo add-apt-repository ppa:sosheskaz/ppa
+sudo apt install swys healthchecksio-cli
+```
+
+The programs are static Go binaries with no runtime dependencies; they need
+nothing from `ppa:sosheskaz/backports`, which only provides the compiler
+Launchpad builds them with. Shell completions for bash, zsh and fish are
+installed with them.
+
+## Using `ppa:sosheskaz/backports`
+
+The PPA carries every backport in this repository. **Pin it below the Ubuntu
 archive and opt in per package**, or adding it offers all of its packages as
 upgrades. Install the pins *before* adding the PPA:
 
@@ -61,7 +89,15 @@ example `3.5.3-1~bpo26.04.1~ppa1`. This sorts above the series' own version
 (`3.4.1-5build2`), and below an official Ubuntu backport of the same Debian
 version, so an official backport replaces ours when one appears.
 
-## Adding a package
+Programs in `ppa:sosheskaz/ppa` are versioned
+`<release>-0ppa<revision>~ubuntu<series version>.1`, for example
+`0.5.1-0ppa1~ubuntu26.04.1`, as [`ppa:git-core/ppa`](https://launchpad.net/~git-core/+archive/ubuntu/ppa)
+versions git. The `-0` revision marks packaging that isn't Debian's, so a
+package Debian or Ubuntu might ship (`-1`) sorts above it. Launchpad accepts
+each version once per PPA across all series, so the series is part of it;
+that also makes a later series' build an upgrade over an earlier one's.
+
+## Adding a Debian backport
 
 Add one file, `packages/<name>.env`:
 
@@ -69,6 +105,7 @@ Add one file, `packages/<name>.env`:
 # renovate: suite=forky depName=<binary package name>
 DEBIAN_VERSION=<version currently in that suite>
 SOURCE=debian-backport
+PPA=backports
 SERIES="resolute"
 ```
 
@@ -82,9 +119,10 @@ SERIES="resolute"
   soak period. Use `sid` if testing lags too far behind.
 - `SERIES` lists the Ubuntu series to build for, separated by spaces.
 - Optionally add an executable `packages/<name>.smoke.sh`. It runs after the
-  built packages install, with `PACKAGE`, `DEBIAN_VERSION`,
-  `UPSTREAM_VERSION` and `BACKPORT_VERSION` in its environment. Without one,
-  the check is that every package installs at the backport version.
+  built packages install, with `PACKAGE`, `PACKAGE_VERSION`,
+  `UPSTREAM_VERSION`, `DEBIAN_VERSION` and `BACKPORT_VERSION` in its
+  environment. Without one, the check is that every package installs at the
+  backport version.
 
 Open a pull request. CI builds and smoke-tests the new package, and merging
 uploads it. Nothing else needs to change.
@@ -145,20 +183,88 @@ What this means for the people installing these packages:
   Launchpad cannot serve it, the build fails rather than assume the name is
   free.
 
+## Packaging a Go program
+
+A Go program goes into `ppa:sosheskaz/ppa` from its GitHub releases. Its
+upstream repository must publish, with each release, a **vendored source
+archive** named `<repo>_<version>_source.tar.gz` and listed in the release's
+checksums file: the git tree plus `vendor/`, under one top-level directory.
+Launchpad's builders have no network, so `vendor/` is how they get the
+modules. With goreleaser:
+
+```yaml
+before:
+  hooks:
+    - go mod vendor -o .artifacts/vendor # outside vendor/: release builds stay in module mode
+source:
+  enabled: true
+  name_template: "{{ .ProjectName }}_{{ .Version }}_source"
+  prefix_template: "{{ .ProjectName }}-{{ .Version }}/"
+  files:
+    - src: .artifacts/vendor # a directory, not a glob: keeps vendor/'s layout
+      dst: vendor
+```
+
+Then add:
+
+- `packages/<name>.env`:
+
+  ```sh
+  # renovate: datasource=github-release-attachments depName=<owner>/<repo>
+  UPSTREAM_TAG=<release tag, e.g. v0.5.1>
+  SOURCE_SHA256=<sha256 of the source archive, from the release's checksums file>
+  SOURCE=go-release
+  PPA=ppa
+  SERIES="resolute"
+  ```
+
+  The three lines after the comment must stay together and unquoted:
+  Renovate updates the tag and the digest together, finding the new digest
+  in the next release's checksums file. Add `REVISION=2` (then 3, ...) to
+  publish a packaging change for a release already uploaded.
+- `packages/<name>/debian/control` and `copyright` (and optionally `docs`
+  or any other debhelper file), like
+  [swys's](packages/swys/debian). In `control`, `@MAINTAINER@` becomes
+  `DEBFULLNAME <DEBEMAIL>` and `@GO_BUILD_DEPENDS@` becomes the toolchain the
+  release's `go.mod` needs, such as `golang-1.27-go (>= 1.27.4)`.
+- `packages/<name>.smoke.sh`, like the Debian backports' (above).
+  `UPSTREAM_VERSION` is the release's version without the `v`.
+
+[`packaging/go/debian/rules`](packaging/go/debian/rules) builds every Go
+program the same way: offline from `vendor/`, with the exact toolchain
+`go.mod` names, as a static binary with the version injected into
+`<module>/internal/version.version`; it also runs `go test`, installs bash,
+zsh and fish completions from the program's cobra `completion` command, and
+ships the license files of the vendored modules and of the Go runtime it
+links (from the toolchain's `copyright`, under
+`/usr/share/doc/<name>/go/`). If `go.mod` needs a Go release
+the PPAs don't have yet, the build fails and says which; add it as a Debian
+backport (`packages/golang-1.N.env`) first.
+
 ## How it works
 
 | Piece | What it does |
 |---|---|
-| [`.github/renovate.json5`](.github/renovate.json5) | Tracks each manifest with the `deb` datasource and opens one PR per package. On PRs, `renovate.yml` checks that the PR's own config tracks every manifest. |
-| [`build.yml`](.github/workflows/build.yml) | On every PR and push: plans the changed packages, then in an `ubuntu:<series>` container on amd64 and arm64 fetches the Debian source (vendoring crates for [Rust packages](#rust-packages)), runs `backportpackage` unsigned, builds binaries and smoke-tests them. It also rehearses signing and `dput` with a throwaway key. It uses no secrets. `build-result` is the single required check. |
-| [`upload.yml`](.github/workflows/upload.yml) | On merge to `main` (or manually, for one package): skips versions the PPA already has, builds the source package without the key, then signs it, runs `dput` in the `launchpad` environment, and waits (up to 30 minutes) for Launchpad to accept the upload, since Launchpad accepts or rejects uploads after the transfer. |
+| [`.github/renovate.json5`](.github/renovate.json5) | Tracks each manifest (Debian backports with the `deb` datasource, Go programs with `github-release-attachments`) and opens one PR per package. On PRs, `renovate.yml` checks that the PR's own config tracks every manifest. |
+| [`build.yml`](.github/workflows/build.yml) | On every PR and push: plans the changed packages, then in an `ubuntu:<series>` container on amd64 and arm64 builds the source package unsigned (a Debian backport with `backportpackage`, vendoring crates for [Rust packages](#rust-packages); a Go program from its release, with [`packaging/go`](packaging/go/debian)), builds binaries and smoke-tests them. It also rehearses signing and `dput` with a throwaway key. It uses no secrets. `build-result` is the single required check. |
+| [`upload.yml`](.github/workflows/upload.yml) | On merge to `main` (or manually, for one package): skips versions the package's PPA already has, builds the source package without the key, then signs it, runs `dput` in the `launchpad` environment, and waits (up to 30 minutes) for Launchpad to accept the upload, since Launchpad accepts or rejects uploads after the transfer. |
 | [`scripts/`](scripts) | The steps above, runnable on their own in an `ubuntu:<series>` container. |
 
 The Debian source is fetched with `apt-get source` from a `deb-src`-only
 entry signed by `debian-archive-keyring`. That way the suite's signature,
 the index and every file hash are verified before `backportpackage` sees the
-source. A change to `scripts/` or `build.yml` rebuilds every package, so
-pipeline changes are tested before an upload relies on them.
+source. A Go program's source archive must match the SHA-256 in its
+manifest, and becomes the `.orig` tarball unchanged, so every series and
+every later upload of a release share it, as Launchpad requires.
+
+CI builds the way Launchpad does: build dependencies come from the series'
+archive plus the PPAs the package's PPA depends on (`ppa_dependencies` in
+[`scripts/lib/common.sh`](scripts/lib/common.sh), mirroring the Launchpad
+setting), and binaries build as an unprivileged user without a home
+directory. Unlike Launchpad, CI's build still has network access; Go builds
+are offline by construction. A change to `scripts/`, `packaging/` or
+`build.yml` rebuilds every package, so pipeline changes are tested before an
+upload relies on them.
 
 ## Launchpad setup
 
@@ -166,8 +272,14 @@ These steps involve the signing key, so the repository owner does them by
 hand. Until they are done, `upload.yml` fails with a message naming what is
 missing.
 
-1. **Create the PPA** `backports` on Launchpad and **enable arm64** in its
-   architecture settings ("Change details" → processors).
+1. **Create the PPAs** `backports` and `ppa` on Launchpad and **enable
+   arm64** in each one's architecture settings ("Change details" →
+   processors). Then make `ppa` build against `backports`, where its Go
+   toolchain is: on `ppa`'s page, "Edit PPA dependencies"
+   (`https://launchpad.net/~sosheskaz/+archive/ubuntu/ppa/+edit-dependencies`),
+   add `ppa:sosheskaz/backports`. This only affects Launchpad's builds; users
+   of `ppa` don't need `backports`. CI mirrors it in `ppa_dependencies`
+   ([`scripts/lib/common.sh`](scripts/lib/common.sh)); change both together.
 2. **Create a dedicated signing key** (used for nothing else) and publish it:
 
    ```sh
@@ -192,12 +304,12 @@ missing.
 
    | Variable | Value |
    |---|---|
-   | `LP_USER` | `sosheskaz` |
-   | `PPA_NAME` | `backports` |
-   | `DEBFULLNAME`, `DEBEMAIL` | Author of the backport changelog entries; published in the PPA's changelogs. |
+   | `LP_USER` | `sosheskaz`, the owner of both PPAs. Each manifest's `PPA=` names its PPA. |
+   | `DEBFULLNAME`, `DEBEMAIL` | Author of the changelog entries (and, for Go programs, the `Maintainer`); published in the PPAs. |
 
-   `build.yml` reads `LP_USER` and `PPA_NAME` as well, so a vendored Rust
-   package reuses the PPA's vendor tarball for its upstream version.
+   `build.yml` reads `LP_USER` as well: a vendored Rust package reuses the
+   vendor tarball its PPA already has for its upstream version, and a package
+   whose PPA depends on another builds against it.
 
 ### Renovate
 
@@ -216,7 +328,7 @@ mise run lint:shell     # shellcheck
 mise run lint:actions   # actionlint + zizmor
 mise run lint:renovate  # renovate-config-validator
 mise run lint:python    # ruff, through uv
-mise run test:scripts   # build-matrix planner, manifest parser, PPA lookup and Rust vendoring
+mise run test:scripts   # build-matrix planner, manifest parser, PPA lookup, Go packaging and Rust vendoring
 mise run test:renovate  # Renovate tracks every manifest (uses the network)
 mise run check:container  # build.yml's lint job in an Ubuntu container (below)
 ```
@@ -249,5 +361,8 @@ mise run build:container htop resolute
 
 It uses the same container runtime as `check:container`, builds for the host's
 architecture only, and takes `DEBFULLNAME` and `DEBEMAIL` from git's config
-unless they are set. `LP_USER` and `PPA_NAME`, if set, let a vendored Rust
-package check the PPA for its vendor tarball, as CI does.
+unless they are set. Set `LP_USER` as CI does
+(`LP_USER=sosheskaz mise run build:container swys`): a package whose PPA
+depends on another (`ppa` builds against `backports`) needs it to add that PPA
+as an apt source, and a vendored Rust package uses it to check its PPA for its
+vendor tarball.
