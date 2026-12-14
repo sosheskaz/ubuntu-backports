@@ -116,8 +116,14 @@ elif [[ $series != trixie ]]; then
 fi
 # Unpack the tarball that ships, not the directory it came from.
 tar -C "$tree" -xJf "$work/$vendor_tar"
-[[ -s $notices && -s $inventory ]] || die "$package: add the reviewed vendored copyright notices and inventory under packages/"
-python3 -I "$helper" add-copyright "$tree/rust-vendor" "$inventory" "$notices" "$tree/debian/copyright"
+# Left in OUTDIR before the notice checks, which fail whenever the crates
+# change: the review needs exactly these crates (README "Rust packages").
+cp -- "$work/$vendor_tar" "$outdir/"
+review="the crates to review are in $vendor_tar, which the build leaves with the source package"
+[[ -s $notices && -s $inventory ]] ||
+	die "$package: add the reviewed vendored copyright notices and inventory under packages/; $review"
+python3 -I "$helper" add-copyright "$tree/rust-vendor" "$inventory" "$notices" "$tree/debian/copyright" ||
+	die "$package: the vendored crates do not match the reviewed notices; $review"
 
 if [[ $series == trixie ]]; then
 	# Build in a copy using exactly the lockfile verified against upstream.

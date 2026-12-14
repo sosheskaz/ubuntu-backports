@@ -245,7 +245,7 @@ Every vendored package must pass these checks:
   package's `<source>_<upstream>.orig-rust-vendor.tar.xz` (in
   `out/<package>-<series>/source/` after `mise run build:container <package>`,
   in the build job's `source-<package>-<series>` artifact, or on Launchpad
-  once uploaded) and run `python3 -I scripts/lib/rust_vendor.py
+  once uploaded; the first two keep it when the notice check fails) and run `python3 -I scripts/lib/rust_vendor.py
   copyright-inventory <dir>/rust-vendor`. The built `.deb` must ship the
   reviewed notices.
 - Each executable embeds its crate list ([cargo-auditable](https://github.com/rust-secure-code/cargo-auditable)),
