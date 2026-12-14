@@ -104,7 +104,7 @@ jobs:
     # Grant the seccomp exception only to the Go toolchain builds.
     container:
       image: ubuntu:${{ matrix.target.series }}
-      options: --init ${{ matrix.target.package == 'golang-1.27' && '--security-opt seccomp=unconfined' || '' }}
+      options: --init ${{ startsWith(matrix.target.package, 'golang-') && '--security-opt seccomp=unconfined' || '' }}
     permissions:
       contents: read
     env:
@@ -121,7 +121,7 @@ jobs:
           persist-credentials: false
 
       - name: Check that the container can turn off ASLR
-        if: matrix.target.package == 'golang-1.27'
+        if: startsWith(matrix.target.package, 'golang-')
         run: |
           echo "vm.mmap_rnd_bits=$(cat /proc/sys/vm/mmap_rnd_bits 2>/dev/null || echo unknown)"
           setarch "$(uname -m)" -R true
