@@ -193,8 +193,13 @@ Every vendored package must pass these checks:
   vendored crates. The build checks `packages/<name>.vendor-inventory` against
   the actual vendor tarball and appends the notices to `debian/copyright`.
   If a crate changes, review its licence and copyright notices and regenerate
-  the inventory with `python3 -I scripts/lib/rust_vendor.py copyright-inventory
-  <path-to-rust-vendor>`. The built `.deb` must ship the reviewed notices.
+  the inventory from the crates the build vendored: unpack the source
+  package's `<source>_<upstream>.orig-rust-vendor.tar.xz` (in
+  `out/<package>-<series>/source/` after `mise run build:container <package>`,
+  in the build job's `source-<package>-<series>` artifact, or on Launchpad
+  once uploaded) and run `python3 -I scripts/lib/rust_vendor.py
+  copyright-inventory <dir>/rust-vendor`. The built `.deb` must ship the
+  reviewed notices.
 - Each executable embeds its crate list ([cargo-auditable](https://github.com/rust-secure-code/cargo-auditable)),
   the package ships its `Cargo.lock` in `/usr/share/doc/<package>/`, and with
   `RUST_TOOLCHAIN` set, its `Static-Built-Using` field names that rustc.
