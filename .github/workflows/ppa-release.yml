@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       package:
-        description: Backport to verify (empty checks all backports)
+        description: Debian backport to verify (empty checks all of them)
         required: false
         type: string
   # Exercise the verifier against a known published package before deployment.
@@ -40,9 +40,18 @@ jobs:
           args=(--all)
           if [[ -n $INPUT_PACKAGE ]]; then args=(--package "$INPUT_PACKAGE"); fi
           matrix=$(scripts/changed-packages.sh "${args[@]}")
-          matrix=$(jq -c '.include |= map(select(.ppa == "backports"))' <<<"$matrix")
+          # ppa-release.sh checks Debian backports only. ppa:backports also
+          # holds programs built from upstream releases (SOURCE=go-upstream).
+          . scripts/lib/common.sh
+          debian=()
+          for package in $(jq -r '.include[].package' <<<"$matrix" | sort -u); do
+            manifest_load "packages/$package.env"
+            if [[ $MANIFEST_SOURCE == debian-backport ]]; then debian+=("$package"); fi
+          done
+          matrix=$(jq -c '.include |= map(select(.ppa == "backports" and IN(.package; $ARGS.positional[])))' \
+            --args "${debian[@]}" <<<"$matrix")
           if [[ -n $INPUT_PACKAGE ]] && ! jq -e '.include | length > 0' <<<"$matrix" >/dev/null; then
-            echo "::error::The publication scan only checks ppa:backports packages"
+            echo "::error::The publication scan only checks Debian backports in ppa:backports"
             exit 1
           fi
           echo "matrix=$matrix" >>"$GITHUB_OUTPUT"
