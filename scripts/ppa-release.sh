@@ -93,14 +93,14 @@ case $build_state in
 *) die "$target: unknown Launchpad build state. See $page" ;;
 esac
 
-binaries=$(lp_get "$source_link" --data-urlencode ws.op=getPublishedBinaries) ||
+binary_json=$(lp_get "$source_link" --data-urlencode ws.op=getPublishedBinaries) ||
 	die "$target: Launchpad binary lookup failed. See $page"
 binary_published=$(jq -r --arg p "$MANIFEST_DEP_NAME" --arg v "$version" --arg a "$LP_API/ubuntu/$series/$arch" '
 	if (.entries | type) != "array" or .next_collection_link != null or
 		any(.entries[]; any(.binary_package_name, .binary_package_version, .distro_arch_series_link, .status; type != "string"))
 	then error("invalid binaries")
 	else any(.entries[]; .binary_package_name == $p and .binary_package_version == $v and
-		.distro_arch_series_link == $a and .status == "Published") end' <<<"$binaries") ||
+		.distro_arch_series_link == $a and .status == "Published") end' <<<"$binary_json") ||
 	die "$target: unexpected Launchpad response for binaries. See $page"
 [[ $binary_published == true ]] || pending 'binary built, waiting for publication'
 
