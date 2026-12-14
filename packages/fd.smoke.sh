@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# fd smoke test: the installed fdfind (Debian's name for fd) reports the
-# upstream version we built, and finds files by extension while honouring an
-# .ignore file.
+# fd smoke test: the installed fdfind (Debian's name for fd, which it also
+# prints as its own name) reports the upstream version we built, and finds
+# files by extension while honouring an .ignore file.
 # Environment (from scripts/smoke-test.sh): UPSTREAM_VERSION.
 set -euo pipefail
 fail() {
@@ -10,7 +10,7 @@ fail() {
 }
 
 reported=$(fdfind --version)
-expected="fd ${UPSTREAM_VERSION:?}"
+expected="fdfind ${UPSTREAM_VERSION:?}"
 [[ $reported == "$expected" ]] || fail "fdfind --version reported '$reported', expected '$expected'"
 printf '%s\n' "$reported"
 
