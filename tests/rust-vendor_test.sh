@@ -138,7 +138,7 @@ example_system_libraries_that_vendored_sys_crates_link_are_added() {
 	# bundles and link it statically.
 	helper rewrite-control control 1.97 'pcre2-sys@0.2.10' 'libpcre2-dev pkgconf'
 
-	assert_contains $'Build-Depends-Arch:\n cargo:native,\n rustc:native,\n libstd-rust-dev,\n rustc-1.97:native,\n cargo-1.97:native,\n libpcre2-dev,\n pkgconf\nMaintainer:' "$(cat control)"
+	assert_contains $'Build-Depends-Arch:\n cargo:native,\n rustc:native,\n libstd-rust-dev,\n rustc-1.97:native,\n cargo-1.97:native,\n rust-1.97-src,\n libpcre2-dev,\n pkgconf\nMaintainer:' "$(cat control)"
 }
 
 example_vendoring_may_drop_locked_crates_but_never_add_one() {
@@ -483,7 +483,7 @@ test_added_build_dependencies_are_package_names_listed_once() {
 
 	# One already in any build dependency field is not added again.
 	helper rewrite-control control '' 'clap@4.6.7' 'pkgconf dh-sequence-cargo pkgconf'
-	assert_contains $' libstd-rust-dev,\n pkgconf\nMaintainer:' "$(cat control)"
+	assert_contains $' libstd-rust-dev,\n rust-src,\n pkgconf\nMaintainer:' "$(cat control)"
 	assert_eq 1 "$(grep -c 'dh-sequence-cargo' control)"
 }
 
