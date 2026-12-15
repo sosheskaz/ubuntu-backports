@@ -375,6 +375,8 @@ License: Expat
 
 Files: rust-vendor/winnow/*
 Copyright: winnow contributors
+ 2014-2023 nom contributors
+Comment: winnow is a fork of nom; Debian's copyright file for it names both.
 License: Expat
 
 Files: rust-vendor/zerocopy/*
