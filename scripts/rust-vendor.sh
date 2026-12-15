@@ -39,7 +39,10 @@ work=$(mktemp -d)
 # Build-Depends. dh-cargo-tools: dh-cargo-vendored-sources.
 tools=(xz-utils)
 if [[ $series == trixie ]]; then
-	tools+=(rustc/trixie-backports cargo/trixie-backports)
+	# Also the rust-src that rust-std-license.mk ships COPYRIGHT from: apt-get
+	# build-dep keeps Trixie's own 1.85 rather than choose the backport that
+	# meets the control's rust-src (>= MSRV), as it would for rustc.
+	tools+=(rustc/trixie-backports cargo/trixie-backports rust-src/trixie-backports)
 else
 	tools+=(cargo-vendor-filterer dh-cargo-tools)
 	if [[ -n $toolchain ]]; then
