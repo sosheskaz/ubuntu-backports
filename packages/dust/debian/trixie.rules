@@ -15,8 +15,9 @@ override_dh_auto_configure:
 	# A separate tree keeps the unpacked sources clean for dpkg-source. Dust's
 	# build.rs regenerates man pages and completions in the working tree.
 	mkdir -p '$(BUILD)/completions' '$(CARGO_HOME_DIR)'
-	# The extension aggregation test measures a real README.md fixture.
-	cp -a Cargo.toml README.md build.rs src tests config '$(BUILD)/'
+	# Upstream tests use files outside tests/, including README.md and ci/.
+	find . -mindepth 1 -maxdepth 1 ! -name debian ! -name .pc ! -name rust-vendor \
+		-exec cp -a -t '$(BUILD)/' -- {} +
 	install -m 0644 debian/Cargo.lock.vendored '$(BUILD)/Cargo.lock'
 	printf '[source.crates-io]\nreplace-with = "vendored"\n[source.vendored]\ndirectory = "%s"\n' \
 		'$(CURDIR)/rust-vendor' >'$(CARGO_HOME_DIR)/config.toml'
