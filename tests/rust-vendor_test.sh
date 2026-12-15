@@ -568,24 +568,31 @@ test_only_debcargo_packages_are_rewritten() {
 	helper rewrite-rules rules 1.97
 }
 
-test_rusts_license_must_be_ubuntus_file_with_upstreams_notices() {
+test_rusts_license_must_be_ubuntus_file_with_upstreams_notice() {
 	new_scratch
-	# What packaging/rust/rust-std-license.mk installs, after dh_compress.
+	# What packaging/rust/rust-std-license.mk installs.
 	mkdir -p rust/upstream
-	printf 'Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\nUpstream-Name: rust\n\nFiles: *\nCopyright: 2012-2025 The Rust Project Developers (see AUTHORS.txt)\nLicense: MIT or Apache-2.0\n' >rust/copyright
+	printf '%s\n' 'Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/' 'Upstream-Name: rust' '' \
+		'Files: *' 'Copyright: 2012-2025 The Rust Project Developers (see AUTHORS.txt)' 'License: MIT or Apache-2.0' '' \
+		'License: MIT' ' Permission is hereby granted, free of charge, to any person obtaining a copy' >rust/copyright
 	printf 'Short version for non-lawyers:\n\nIt is Copyright (c) The Rust Project Contributors.\n' >rust/upstream/COPYRIGHT
-	printf 'Copyright (c) The Rust Project Contributors\n\nPermission is hereby granted, free of charge, to any\n' >rust/upstream/LICENSE-MIT
-	printf 'Apache License\nVersion 2.0, January 2004\n' | gzip -n >rust/upstream/LICENSE-APACHE.gz
+	std_license_check rust
+	# dh_compress gzips doc files over 4 KiB, except those named copyright.
+	gzip -n rust/upstream/COPYRIGHT
 	std_license_check rust
 
 	# Ubuntu's file alone credits "Developers", not upstream's notice.
-	mv rust/upstream/LICENSE-MIT LICENSE-MIT
-	assert_fails 'rust/upstream/LICENSE-MIT: missing' std_license_check rust
-	printf 'Copyright (c) The Rust Project Developers\n\nPermission is hereby granted, free of charge, to any\n' | gzip -n >rust/upstream/LICENSE-MIT.gz
-	assert_fails "rust/upstream/LICENSE-MIT: lacks upstream Rust's notice" std_license_check rust
-	rm rust/upstream/LICENSE-MIT.gz
-	mv LICENSE-MIT rust/upstream/LICENSE-MIT
+	mv rust/upstream/COPYRIGHT.gz COPYRIGHT.gz
+	assert_fails 'rust/upstream/COPYRIGHT: missing' std_license_check rust
+	printf 'It is Copyright (c) The Rust Project Developers.\n' >rust/upstream/COPYRIGHT
+	assert_fails "rust/upstream/COPYRIGHT: lacks upstream Rust's notice" std_license_check rust
+	rm rust/upstream/COPYRIGHT
+	mv COPYRIGHT.gz rust/upstream/COPYRIGHT.gz
 
+	# Upstream's notice needs the MIT terms beside it.
+	cp rust/copyright ubuntu
+	sed -i.orig '/^License: MIT$/,$d' rust/copyright
+	assert_fails 'rust/copyright: lacks the MIT terms' std_license_check rust
 	# Vendored crates' notices name the Rust Project and carry MIT terms too.
 	cp "$repo_root/packages/dust.vendor-copyright" rust/copyright
 	assert_fails "rust/copyright: not Ubuntu's copyright file for Rust" std_license_check rust

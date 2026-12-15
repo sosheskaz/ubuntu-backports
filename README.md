@@ -255,10 +255,9 @@ Every vendored package must pass these checks:
   package with one also ships its notices in `/usr/share/doc/<package>/rust/`
   ([`packaging/rust/rust-std-license.mk`](packaging/rust/rust-std-license.mk)):
   `copyright`, Ubuntu's file from the toolchain's `libstd-rust-<version>-dev`,
-  which also covers the crates linked into std; and upstream Rust's own
-  `COPYRIGHT`, `LICENSE-MIT` and `LICENSE-APACHE` in `upstream/`, from the
-  toolchain's `rust-<version>-src`, which the vendoring adds to the build
-  dependencies.
+  with the MIT terms and the crates linked into std; and upstream Rust's own
+  `COPYRIGHT`, with its notice, in `upstream/`, from the toolchain's
+  `rust-<version>-src`, which the vendoring adds to the build dependencies.
 
 What this means for the people installing these packages:
 

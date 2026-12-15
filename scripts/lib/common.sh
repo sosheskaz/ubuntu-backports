@@ -596,20 +596,22 @@ archive_file() {
 
 # rust_std_license_check DIR: DIR, a binary package's usr/share/doc/<package>/rust,
 # holds what packaging/rust/rust-std-license.mk installs: Ubuntu's copyright
-# file for Rust, and upstream Rust's COPYRIGHT, LICENSE-MIT and LICENSE-APACHE
-# in upstream/, which dh_compress may have gzipped. Vendored crates' notices also name the
-# Rust Project and carry MIT terms, so it checks for these files by what only
-# they contain.
+# file for Rust, with the MIT terms, and upstream Rust's COPYRIGHT, with its
+# notice, in upstream/ (dh_compress may gzip it). Vendored crates' notices
+# also name the Rust Project and carry MIT terms, so it checks for what only
+# these files contain.
 rust_std_license_check() {
-	local dir=$1 up=$1/upstream f text
+	local dir=$1 f=$1/upstream/COPYRIGHT text
 	grep -qx 'Upstream-Name: rust' "$dir/copyright" 2>/dev/null ||
 		die "$dir/copyright: not Ubuntu's copyright file for Rust"
-	for f in COPYRIGHT LICENSE-MIT LICENSE-APACHE; do
-		[[ -f $up/$f || -f $up/$f.gz ]] || die "$up/$f: missing"
-	done
-	if [[ -f $up/LICENSE-MIT ]]; then text=$(<"$up/LICENSE-MIT"); else text=$(gzip -dc -- "$up/LICENSE-MIT.gz"); fi
-	[[ $text == *'The Rust Project Contributors'* && $text == *'Permission is hereby granted'* ]] ||
-		die "$up/LICENSE-MIT: lacks upstream Rust's notice (The Rust Project Contributors) or its MIT terms"
+	if ! grep -qx 'License: MIT' "$dir/copyright" || ! grep -q 'Permission is hereby granted' "$dir/copyright"; then
+		die "$dir/copyright: lacks the MIT terms"
+	fi
+	[[ -f $f ]] || f=$f.gz
+	[[ -f $f ]] || die "$dir/upstream/COPYRIGHT: missing"
+	if [[ $f == *.gz ]]; then text=$(gzip -dc -- "$f"); else text=$(<"$f"); fi
+	[[ $text == *'Copyright (c) The Rust Project Contributors'* ]] ||
+		die "$dir/upstream/COPYRIGHT: lacks upstream Rust's notice (Copyright (c) The Rust Project Contributors)"
 }
 
 # reuse_published_orig LP_USER PPA TARBALL TREE
