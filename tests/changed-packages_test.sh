@@ -230,6 +230,12 @@ test_manifest_errors_name_the_problem() {
 
 	write_manifest htop $'# renovate: suite=forky depName=htop\nDEBIAN_VERSION=3.5.3-1\nSOURCE=debian-backport\nPPA=backports\nSERIES=resolute\nRUST_VENDOR=1\nRUST_TOOLCHAIN=latest'
 	assert_fails "invalid RUST_TOOLCHAIN" scripts/changed-packages.sh --package htop
+
+	write_manifest htop $'# renovate: suite=forky depName=htop\nDEBIAN_VERSION=3.5.3-1\nSOURCE=debian-backport\nPPA=backports\nSERIES=resolute\nRUST_VENDOR_BUILD_DEPENDS=libpcre2-dev'
+	assert_fails "RUST_VENDOR_BUILD_DEPENDS requires RUST_VENDOR=1" scripts/changed-packages.sh --package htop
+
+	write_manifest htop $'# renovate: suite=forky depName=htop\nDEBIAN_VERSION=3.5.3-1\nSOURCE=debian-backport\nPPA=backports\nSERIES=resolute\nRUST_VENDOR=1\nRUST_VENDOR_BUILD_DEPENDS="libpcre2-dev, pkgconf"'
+	assert_fails "invalid package name 'libpcre2-dev,' in RUST_VENDOR_BUILD_DEPENDS" scripts/changed-packages.sh --package htop
 }
 
 test_go_release_manifest_errors_name_the_problem() {
@@ -296,6 +302,19 @@ test_manifest_accepts_vendored_rust_with_a_versioned_toolchain() {
 		manifest_load packages/dust.env
 		assert_eq "rust-du-dust 1 1.97" "$MANIFEST_SOURCE_PACKAGE $MANIFEST_RUST_VENDOR $MANIFEST_RUST_TOOLCHAIN"
 		assert_eq 20261211T000000Z "$MANIFEST_DEBIAN_SNAPSHOT"
+	)
+}
+
+test_manifest_reads_the_system_libraries_vendored_crates_link() {
+	new_repo
+	write_manifest ripgrep $'# renovate: suite=forky depName=ripgrep\nDEBIAN_VERSION=16.0.0-1\nSOURCE=debian-backport\nPPA=backports\nSOURCE_PACKAGE=rust-ripgrep\nSERIES="resolute"\nRUST_VENDOR=1\nRUST_VENDOR_BUILD_DEPENDS="libpcre2-dev pkgconf"'
+	commit "initial"
+
+	(
+		# shellcheck source=scripts/lib/common.sh
+		. scripts/lib/common.sh
+		manifest_load packages/ripgrep.env
+		assert_eq "libpcre2-dev pkgconf" "$MANIFEST_RUST_VENDOR_BUILD_DEPENDS"
 	)
 }
 

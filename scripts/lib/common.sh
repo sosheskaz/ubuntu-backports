@@ -57,7 +57,9 @@ ppa_dependencies() {
 # MANIFEST_UPSTREAM_VERSION;
 # for SOURCE=debian-backport also MANIFEST_SUITE, MANIFEST_DEBIAN_VERSION,
 # MANIFEST_DEBIAN_SNAPSHOT, MANIFEST_RUST_VENDOR (0 or 1; 0 for every other SOURCE) and
-# MANIFEST_RUST_TOOLCHAIN (empty for the series' default rustc) and MANIFEST_PPA_SUFFIX;
+# MANIFEST_RUST_TOOLCHAIN (empty for the series' default rustc),
+# MANIFEST_RUST_VENDOR_BUILD_DEPENDS (space-separated package names, usually
+# empty) and MANIFEST_PPA_SUFFIX;
 # for SOURCE=go-release also MANIFEST_UPSTREAM_TAG, MANIFEST_RELEASE_VERSION
 # (the tag without its v), MANIFEST_SOURCE_SHA256 and MANIFEST_REVISION;
 # for SOURCE=go-upstream the same, but MANIFEST_UPSTREAM_COMMIT (the commit
@@ -76,7 +78,7 @@ manifest_load() {
 	MANIFEST_SOURCE='' MANIFEST_SOURCE_PACKAGE='' MANIFEST_SERIES=() MANIFEST_PPA=''
 	MANIFEST_UPSTREAM_TAG='' MANIFEST_RELEASE_VERSION='' MANIFEST_SOURCE_SHA256=''
 	MANIFEST_REVISION='' MANIFEST_UPSTREAM_VERSION='' MANIFEST_PPA_SUFFIX=''
-	MANIFEST_RUST_VENDOR=0 MANIFEST_RUST_TOOLCHAIN=''
+	MANIFEST_RUST_VENDOR=0 MANIFEST_RUST_TOOLCHAIN='' MANIFEST_RUST_VENDOR_BUILD_DEPENDS=''
 	MANIFEST_UPSTREAM_COMMIT='' MANIFEST_GO_TOOLCHAIN=''
 
 	while IFS= read -r line || [[ -n $line ]]; do
@@ -133,6 +135,7 @@ manifest_load() {
 			ppa_revision=$value ;;
 		RUST_VENDOR) MANIFEST_RUST_VENDOR=$value ;;
 		RUST_TOOLCHAIN) MANIFEST_RUST_TOOLCHAIN=$value ;;
+		RUST_VENDOR_BUILD_DEPENDS) MANIFEST_RUST_VENDOR_BUILD_DEPENDS=$value ;;
 		*) die "$path: unknown key $key" ;;
 		esac
 	done <"$path"
@@ -202,6 +205,14 @@ manifest_load() {
 	esac
 	[[ $MANIFEST_SOURCE == go-upstream || -z $MANIFEST_UPSTREAM_COMMIT$MANIFEST_GO_TOOLCHAIN ]] ||
 		die "$path: UPSTREAM_COMMIT and GO_TOOLCHAIN are for SOURCE=go-upstream"
+	if [[ -n $MANIFEST_RUST_VENDOR_BUILD_DEPENDS ]]; then
+		((MANIFEST_RUST_VENDOR)) || die "$path: RUST_VENDOR_BUILD_DEPENDS requires RUST_VENDOR=1"
+		local -a build_depends
+		read -r -a build_depends <<<"$MANIFEST_RUST_VENDOR_BUILD_DEPENDS"
+		for value in "${build_depends[@]}"; do
+			[[ $value =~ $PACKAGE_NAME_RE ]] || die "$path: invalid package name '$value' in RUST_VENDOR_BUILD_DEPENDS"
+		done
+	fi
 
 	[[ -n $MANIFEST_PPA && " $PPAS " == *" $MANIFEST_PPA "* ]] ||
 		die "$path: PPA must name one of this repository's PPAs ($PPAS), got '$MANIFEST_PPA'"

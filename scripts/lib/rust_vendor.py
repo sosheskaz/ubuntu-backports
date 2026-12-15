@@ -16,8 +16,10 @@ Usage: rust_vendor.py COMMAND ARGS...  (run with python3 -I)
   msrv VENDOR_DIR ROOT_CARGO_TOML
       Print "<version> <crate>@<version>" for the highest rust-version
       declared by the root crate or a vendored crate with code.
-  rewrite-control CONTROL TOOLCHAIN VENDORED_SOURCES
-      Replace the archive crate build dependencies with vendored ones.
+  rewrite-control CONTROL TOOLCHAIN VENDORED_SOURCES [BUILD_DEPENDS]
+      Replace the archive crate build dependencies with vendored ones, and
+      add BUILD_DEPENDS (space-separated package names): the system
+      libraries that vendored -sys crates link.
   rewrite-rules RULES TOOLCHAIN
       Point dh-cargo at rust-vendor/ and the chosen toolchain.
 
@@ -326,8 +328,16 @@ def format_relations(relations):
     return "".join(f"\n {r}," for r in relations).rstrip(",")
 
 
-def rewrite_control(control_path, toolchain, vendored_sources):
+# Debian Policy 5.6.1.
+PACKAGE_NAME_RE = re.compile(r"[a-z0-9][a-z0-9+.-]+")
+
+
+def rewrite_control(control_path, toolchain, vendored_sources, build_depends=""):
     """Edit the source paragraph only; binary paragraphs stay as Debian wrote them."""
+    extra = build_depends.split()
+    for name in extra:
+        if not PACKAGE_NAME_RE.fullmatch(name):
+            die(f"invalid package name in BUILD_DEPENDS: {name!r}")
     text = Path(control_path).read_text(encoding="utf-8")
     source, sep, rest = text.partition("\n\n")
     lines = source.split("\n")
@@ -365,13 +375,25 @@ def rewrite_control(control_path, toolchain, vendored_sources):
     arch_field = (
         "build-depends-arch" if "build-depends-arch" in names else "build-depends"
     )
+    build_dep_fields = ("build-depends", "build-depends-arch", "build-depends-indep")
+    # An archive crate's librust-*-sys-dev package brings in the C library its
+    # crate links. Without it, a vendored -sys crate may build the copy it
+    # bundles and link that statically, which dh-cargo refuses.
+    present = {
+        n
+        for f in fields
+        if f[1] is not None and f[0].lower() in build_dep_fields
+        for r in split_relations(f[1])
+        for n in relation_names(r)
+    }
+    added = [n for n in dict.fromkeys(extra) if n not in present]
     removed, relaxed = [], []
     for field in fields:
         if field[1] is None:
             continue
         lname = field[0].lower()
         # apt-get build-dep installs all three, so each loses its crates.
-        if lname not in ("build-depends", "build-depends-arch", "build-depends-indep"):
+        if lname not in build_dep_fields:
             continue
         kept = []
         for rel in split_relations(field[1]):
@@ -393,6 +415,8 @@ def rewrite_control(control_path, toolchain, vendored_sources):
             kept.append("cargo-auditable")
         if lname == arch_field and toolchain:
             kept += [f"rustc-{toolchain}:native", f"cargo-{toolchain}:native"]
+        if lname == arch_field:
+            kept += added
         field[1] = format_relations(kept)
     if not removed:
         die(
@@ -405,6 +429,8 @@ def rewrite_control(control_path, toolchain, vendored_sources):
     out = "\n".join(f[0] if f[1] is None else f"{f[0]}:{f[1]}" for f in fields)
     Path(control_path).write_text(out + sep + rest, encoding="utf-8")
     print(f"dropped {len(removed)} archive crate build dependencies", file=sys.stderr)
+    if added:
+        print(f"added for vendored -sys crates: {', '.join(added)}", file=sys.stderr)
     if relaxed:
         print(
             f"rustc-{toolchain} meets these instead: {', '.join(relaxed)}",
@@ -464,17 +490,15 @@ COMMANDS = {
     "copyright-inventory": (print_copyright_inventory, 1),
     "add-copyright": (add_copyright, 4),
     "msrv": (msrv, 2),
-    "rewrite-control": (rewrite_control, 3),
+    "rewrite-control": (rewrite_control, (3, 4)),
     "rewrite-rules": (rewrite_rules, 2),
 }
 
 
 def main(argv):
-    if (
-        len(argv) < 2
-        or argv[1] not in COMMANDS
-        or len(argv) - 2 != COMMANDS[argv[1]][1]
-    ):
+    arity = COMMANDS[argv[1]][1] if len(argv) >= 2 and argv[1] in COMMANDS else None
+    low, high = arity if isinstance(arity, tuple) else (arity, arity)
+    if arity is None or not low <= len(argv) - 2 <= high:
         die(
             "usage: rust_vendor.py "
             + "|".join(COMMANDS)

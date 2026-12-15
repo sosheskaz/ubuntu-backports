@@ -173,6 +173,8 @@ RUST_VENDOR=1
 # Optional: build with Ubuntu's versioned rustc-1.97, if the crates need a
 # newer rustc than the series' default. (Comments go on their own lines.)
 RUST_TOOLCHAIN=1.97
+# Optional: system libraries that vendored -sys crates link.
+RUST_VENDOR_BUILD_DEPENDS="libpcre2-dev pkgconf"
 ```
 
 The source package then carries the crates pinned by upstream's `Cargo.lock`
@@ -183,6 +185,14 @@ vendored mode, as Ubuntu's own vendored packages do. The changelog entry reads
 "Vendored-crate backport". If the crates need a newer rustc than the build
 would use, vendoring fails and names the crate and the toolchains the series
 has.
+
+Debian's `librust-*-sys-dev` packages also bring in the C libraries their
+crates link. A vendored `-sys` crate that doesn't find its library may
+compile the copy it bundles and link it statically, and dh-cargo then stops
+the build. `RUST_VENDOR_BUILD_DEPENDS` adds the series' packages to the build
+dependencies instead (with `pkgconf` if the crate looks for the library
+through pkg-config, as `pcre2-sys` does), so the binary links the shared
+library and gets its security updates.
 
 Every vendored package must pass these checks:
 

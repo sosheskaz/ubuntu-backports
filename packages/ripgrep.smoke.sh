@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # ripgrep smoke test: the installed rg reports the upstream version we built,
 # honours an .ignore file, and runs a look-ahead pattern, which only the PCRE2
-# engine supports (Debian builds with --features=pcre2).
+# engine supports (Debian builds with --features=pcre2), from the series'
+# libpcre2-8 rather than a copy compiled in.
 # Environment (from scripts/smoke-test.sh): UPSTREAM_VERSION.
 set -euo pipefail
 fail() {
@@ -29,3 +30,7 @@ matched=$(rg --no-config --pcre2 --no-filename 'foo(?=baz)' "$dir/a.txt")
 pcre2=$(rg --pcre2-version | head -n1)
 [[ $pcre2 == "PCRE2 "*" is available"* ]] || fail "rg --pcre2-version printed '$pcre2'"
 printf '%s\n' "$pcre2"
+# RUST_VENDOR_BUILD_DEPENDS: PCRE2's security updates must reach rg.
+linked=$(ldd "$(command -v rg)")
+grep -q '^[[:space:]]*libpcre2-8\.so\.0 => /' <<<"$linked" || fail "rg does not link the system's libpcre2-8:"$'\n'"$linked"
+printf 'rg links the system libpcre2-8\n'
