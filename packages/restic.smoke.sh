@@ -42,10 +42,13 @@ printf 'restic has no self-update command\n'
 listed=$(dpkg -L restic)
 for f in /usr/bin/restic /usr/share/man/man1/restic.1.gz /usr/share/man/man1/restic-backup.1.gz \
 	/usr/share/bash-completion/completions/restic /usr/share/zsh/vendor-completions/_restic \
-	/usr/share/fish/vendor_completions.d/restic.fish /usr/share/doc/restic/copyright \
-	/usr/share/doc/restic/vendor/github.com/spf13/cobra/LICENSE.txt \
-	/usr/share/doc/restic/vendor/github.com/hashicorp/golang-lru/v2/LICENSE; do
+	/usr/share/fish/vendor_completions.d/restic.fish /usr/share/doc/restic/copyright; do
 	grep -qxF -- "$f" <<<"$listed" || fail "the restic package does not install $f"
+done
+# dh_compress gzips the larger license files.
+for f in /usr/share/doc/restic/vendor/github.com/spf13/cobra/LICENSE.txt \
+	/usr/share/doc/restic/vendor/github.com/hashicorp/golang-lru/v2/LICENSE; do
+	grep -qxF -e "$f" -e "$f.gz" <<<"$listed" || fail "the restic package does not install $f (or $f.gz)"
 done
 printf 'restic installs its man pages, completions and vendored licenses\n'
 
