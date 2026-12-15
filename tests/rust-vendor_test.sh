@@ -135,7 +135,8 @@ Build-Depends:
  libstd-rust-dev,
  cargo-auditable,
  rustc-1.97:native,
- cargo-1.97:native
+ cargo-1.97:native,
+ rust-1.97-src
 XS-Vendored-Sources-Rust: clap@4.6.7
 
 Package: lolcrab
