@@ -82,9 +82,11 @@ jobs:
           esac
           matrix=$(scripts/changed-packages.sh "${args[@]}")
           count=$(jq '.include | length' <<<"$matrix")
-          echo "matrix=$matrix" >>"$GITHUB_OUTPUT"
-          echo "count=$count" >>"$GITHUB_OUTPUT"
-          echo "ubuntu_count=$(jq '[.include[] | select(.series != "trixie")] | length' <<<"$matrix")" >>"$GITHUB_OUTPUT"
+          {
+            echo "matrix=$matrix"
+            echo "count=$count"
+            echo "ubuntu_count=$(jq '[.include[] | select(.series != "trixie")] | length' <<<"$matrix")"
+          } >>"$GITHUB_OUTPUT"
           jq . <<<"$matrix"
           if ((count == 0)); then echo "::notice::No package changes; nothing to build."; fi
 
