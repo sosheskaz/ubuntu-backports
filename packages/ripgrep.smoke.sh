@@ -27,6 +27,8 @@ printf 'rg skipped the ignored file\n'
 
 matched=$(rg --no-config --pcre2 --no-filename 'foo(?=baz)' "$dir/a.txt")
 [[ $matched == foobaz ]] || fail "rg --pcre2 'foo(?=baz)' printed '$matched', expected foobaz"
+# The version it prints is a constant in pcre2-sys's bindings, not the
+# linked library's; ldd below shows which library rg uses.
 pcre2=$(rg --pcre2-version | head -n1)
 [[ $pcre2 == "PCRE2 "*" is available"* ]] || fail "rg --pcre2-version printed '$pcre2'"
 printf '%s\n' "$pcre2"
