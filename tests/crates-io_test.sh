@@ -131,6 +131,9 @@ test_manifest_errors() {
 	assert_fails "UPSTREAM_TAG and SOURCE_SHA256 are for SOURCE=go-release or go-upstream" load lolcrab
 	write_crate_manifest lolcrab 0.4.1 $'\nGO_TOOLCHAIN=1.26'
 	assert_fails "UPSTREAM_COMMIT and GO_TOOLCHAIN are for SOURCE=go-upstream" load lolcrab
+	printf '%s\n' '# renovate: datasource=crate depName=lolcrab' 'CRATE_VERSION=0.4.1' 'SOURCE=crates-io' \
+		'PPA=backports' 'SERIES="resolute trixie"' >packages/lolcrab.env
+	assert_fails "SOURCE=crates-io builds for Ubuntu series only, not trixie" load lolcrab
 
 	# Renovate's matcher needs the version right after the comment.
 	printf '%s\n' '# renovate: datasource=crate depName=lolcrab' 'SOURCE=crates-io' 'CRATE_VERSION=0.4.1' \

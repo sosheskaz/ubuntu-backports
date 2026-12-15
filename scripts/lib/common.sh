@@ -284,6 +284,10 @@ manifest_load() {
 	for series in "${MANIFEST_SERIES[@]}"; do
 		[[ $series =~ $SERIES_RE ]] || die "$path: invalid series '$series'"
 	done
+	# Its packaging and versions are for Launchpad; Trixie builds take another
+	# rules file and version scheme (see "Using the Debian Trixie archive").
+	[[ $MANIFEST_SOURCE != crates-io || " ${MANIFEST_SERIES[*]} " != *' trixie '* ]] ||
+		die "$path: SOURCE=crates-io builds for Ubuntu series only, not trixie"
 }
 
 # abs_dir DIR [--create]: absolute path of DIR, resolved against the caller's

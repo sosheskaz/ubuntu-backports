@@ -422,6 +422,7 @@ SERIES="resolute"
   the same checks, notice review and standard library license, and
   `RUST_TOOLCHAIN` works the same way. `packages/<name>/debian/copyright`
   covers the crate itself; the vendored crates' notices are appended to it.
+- `SERIES` lists Ubuntu series only: this mode has no Trixie packaging yet.
 - Versions follow `ppa:sosheskaz/ppa`'s scheme (see [Versions](#versions));
   `REVISION` republishes the same crate version.
 - `CRATE_VERSION` is a stable release, `X.Y.Z`. Pre-releases are refused:
