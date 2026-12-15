@@ -210,11 +210,32 @@ Copyright: David Tolnay <dtolnay@gmail.com>
 License: Expat
 
 Files: rust-vendor/rand/*
- rust-vendor/rand_core/*
+Copyright:
+ 2018 Developers of the Rand project
+ 2014 The Rust Project Developers
+ 2013-2017 The Rust Project Developers
+License: Expat
+Comment:
+ Upstream notice from COPYRIGHT:
+ .
+ Copyrights in the Rand project are retained by their contributors. No
+ copyright assignment is required to contribute to the Rand project.
+ .
+ For full authorship information, see the version control history.
+ .
+ Except as otherwise noted (below and/or in individual files), Rand is
+ licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
+ <http://www.apache.org/licenses/LICENSE-2.0> or the MIT license
+ <LICENSE-MIT> or <http://opensource.org/licenses/MIT>, at your option.
+ .
+ The Rand project includes code from the Rust project
+ published under these same licenses.
+
+Files: rust-vendor/rand_core/*
  rust-vendor/rand_xorshift/*
 Copyright:
- 2018-2021 Developers of the Rand project
- 2013-2018 The Rust Project Developers
+ 2018 Developers of the Rand project
+ 2014 The Rust Project Developers
 License: Expat
 Comment:
  Upstream notice from COPYRIGHT:
@@ -314,7 +335,9 @@ Copyright:
 License: Expat and Unicode-3.0
 
 Files: rust-vendor/unicode-segmentation/*
-Copyright: 2011-2018 The Rust Project Developers
+Copyright:
+ 2015 The Rust Project Developers
+ 2011-2018 The Rust Project Developers
 License: Expat
 Comment:
  Upstream notice from COPYRIGHT:
@@ -328,7 +351,9 @@ Comment:
  according to those terms.
 
 Files: rust-vendor/unicode-width/*
-Copyright: 2011-2022 The Rust Project Developers
+Copyright:
+ 2015 The Rust Project Developers
+ 2011-2022 The Rust Project Developers
 License: Expat
 Comment:
  Upstream notice from COPYRIGHT:
@@ -395,20 +420,19 @@ License: Unicode-3.0
  authorization of the copyright holder.
 
 License: public-domain
- /* sdnoise1234, Simplex noise with true analytic
-  * derivative in 1D to 4D.
-  *
-  * Copyright © 2003-2011, Stefan Gustavson
-  *
-  * Contact: stefan.gustavson@gmail.com
-  *
-  * This library is public domain software, released by the author
-  * into the public domain in February 2011. You may do anything
-  * you like with it. You may even remove all attributions,
-  * but of course I'd appreciate it if you kept my name somewhere.
-  *
-  * This library is distributed in the hope that it will be useful,
-  * but WITHOUT ANY WARRANTY; without even the implied warranty of
-  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
-  * General Public License for more details.
-  */
+ sdnoise1234, Simplex noise with true analytic
+ derivative in 1D to 4D.
+ .
+ Copyright © 2003-2011, Stefan Gustavson
+ .
+ Contact: stefan.gustavson@gmail.com
+ .
+ This library is public domain software, released by the author
+ into the public domain in February 2011. You may do anything
+ you like with it. You may even remove all attributions,
+ but of course I'd appreciate it if you kept my name somewhere.
+ .
+ This library is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ General Public License for more details.
