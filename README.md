@@ -22,6 +22,7 @@ publishes the binaries.
 | [htop](packages/htop.env) | `forky` (testing) | `resolute` (26.04) | 3.5.x adds the `CONTAINER` column, the `DiskIORate` meter and `show_cpu_smt_labels` |
 | [tmux](packages/tmux.env) | `forky` (testing) | `resolute` (26.04) | 3.7 and 3.8 add floating and modal panes, built-in light and dark themes (set `theme` to `terminal` for the old colours) and hooks for OSC 133 shell prompts |
 | [dust](packages/dust.env) (`du-dust`) | `forky` (testing) | `resolute` (26.04) | Newer than resolute's 1.2.4; built from vendored crates (see [Rust packages](#rust-packages)) |
+| [fd](packages/fd.env) (`fd-find`) | `forky` (testing) | `resolute` (26.04) | Newer than resolute's 10.3.0; built from vendored crates (see [Rust packages](#rust-packages)). The command is `fdfind`, as in Ubuntu's package |
 | [fzf](packages/fzf.env) | upstream ([junegunn/fzf](https://github.com/junegunn/fzf)) | `resolute` (26.04) | Newer than resolute's 0.67.0; built from upstream releases, since Debian's packaging needs tools resolute lacks (see [Go programs from upstream](#go-programs-from-upstream)) |
 | [restic](packages/restic.env) | upstream ([restic/restic](https://github.com/restic/restic)) | `resolute` (26.04) | Newer than resolute's 0.18.1; built from upstream releases with the PPA's Go 1.27, since Debian's 0.20.0 needs `dh-go` and a Go newer than resolute's (see [Go programs from upstream](#go-programs-from-upstream)) |
 
