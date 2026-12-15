@@ -53,6 +53,17 @@ example_each_target_names_the_ppa_it_uploads_to() {
 		"$(scripts/changed-packages.sh --all)"
 }
 
+example_dual_target_package_has_distinct_build_and_upload_plans() {
+	new_repo
+	add_manifest htop "resolute trixie"
+	commit "initial"
+
+	assert_eq '[["htop","resolute"],["htop","trixie"]]' \
+		"$(scripts/changed-packages.sh --package htop | jq -c '[.include[] | [.package,.series]]')"
+	assert_eq '["resolute"]' "$(scripts/changed-packages.sh --all --ubuntu-only | jq -c '[.include[].series]')"
+	assert_eq '["trixie"]' "$(scripts/changed-packages.sh --all --trixie-only | jq -c '[.include[].series]')"
+}
+
 # --- Diff edge cases ---------------------------------------------------------
 
 test_two_changed_manifests_build_both() {

@@ -13,6 +13,7 @@
 #       history also selects every package.
 #   changed-packages.sh --all
 #   changed-packages.sh --package NAME
+# Add --ubuntu-only for Launchpad jobs or --trixie-only for Debian builds.
 set -euo pipefail
 
 repo_root=$(git rev-parse --show-toplevel)
@@ -20,10 +21,12 @@ cd "$repo_root"
 # shellcheck source=scripts/lib/common.sh
 . scripts/lib/common.sh
 
-mode='' base='' head=HEAD package=''
+mode='' base='' head=HEAD package='' target_filter=''
 rebuild_all_on=()
 while (($#)); do
 	case $1 in
+	--ubuntu-only) target_filter=ubuntu ;;
+	--trixie-only) target_filter=debian ;;
 	--all) mode='all' ;;
 	--package)
 		mode='package'
@@ -91,6 +94,7 @@ for name in "${names[@]}"; do
 	[[ -f packages/$name.env ]] || continue
 	manifest_load "packages/$name.env"
 	for series in "${MANIFEST_SERIES[@]}"; do
+		[[ -z $target_filter || $(target_distro "$series") == "$target_filter" ]] || continue
 		entries+=("$name" "$series" "$MANIFEST_PPA")
 	done
 done

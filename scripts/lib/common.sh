@@ -76,7 +76,7 @@ manifest_load() {
 	MANIFEST_PACKAGE=$(basename "$path" .env)
 	[[ $MANIFEST_PACKAGE =~ $PACKAGE_NAME_RE ]] || die "$path: invalid package name '$MANIFEST_PACKAGE'"
 	MANIFEST_SUITE='' MANIFEST_DEP_NAME='' MANIFEST_DEBIAN_VERSION=''
-	MANIFEST_DEBIAN_SNAPSHOT=''
+	MANIFEST_DEBIAN_SNAPSHOT='' MANIFEST_TRIXIE_REVISION=1
 	MANIFEST_SOURCE='' MANIFEST_SOURCE_PACKAGE='' MANIFEST_SERIES=() MANIFEST_PPA=''
 	MANIFEST_UPSTREAM_TAG='' MANIFEST_RELEASE_VERSION='' MANIFEST_SOURCE_SHA256=''
 	MANIFEST_REVISION='' MANIFEST_UPSTREAM_VERSION='' MANIFEST_PPA_SUFFIX=''
@@ -123,6 +123,10 @@ manifest_load() {
 		case $key in
 		DEBIAN_VERSION) MANIFEST_DEBIAN_VERSION=$value ;;
 		DEBIAN_SNAPSHOT) MANIFEST_DEBIAN_SNAPSHOT=$value ;;
+		TRIXIE_REVISION)
+			[[ $value =~ ^[1-9][0-9]*$ ]] || die "$path: TRIXIE_REVISION must be a positive integer without leading zeroes"
+			MANIFEST_TRIXIE_REVISION=$value
+			;;
 		UPSTREAM_TAG) MANIFEST_UPSTREAM_TAG=$value ;;
 		SOURCE_SHA256) MANIFEST_SOURCE_SHA256=$value ;;
 		UPSTREAM_COMMIT) MANIFEST_UPSTREAM_COMMIT=$value ;;
@@ -253,6 +257,14 @@ upstream_version() {
 #     suffix; it also makes a later series' build sort above an earlier one.
 #     REVISION publishes a packaging change for the same release.
 manifest_version() {
+	if [[ $1 == 13 ]]; then
+		case $MANIFEST_SOURCE in
+		debian-backport) printf '%s~bpo13+0.sosheskaz%s\n' "$MANIFEST_DEBIAN_VERSION" "$MANIFEST_TRIXIE_REVISION" ;;
+		go-release | go-upstream) printf '%s-0sosheskaz%s~deb13+1\n' "$MANIFEST_UPSTREAM_VERSION" "$MANIFEST_TRIXIE_REVISION" ;;
+		*) die "manifest_version: no manifest loaded" ;;
+		esac
+		return
+	fi
 	[[ $1 =~ ^[0-9]+\.[0-9]+$ ]] || die "invalid Ubuntu series version '$1'"
 	case $MANIFEST_SOURCE in
 	debian-backport) printf '%s~bpo%s.1%s\n' "$MANIFEST_DEBIAN_VERSION" "$1" "$MANIFEST_PPA_SUFFIX" ;;
@@ -387,14 +399,27 @@ ppa_has_source() {
 
 # --- Building source packages (build-source*.sh) -----------------------------
 
-# require_series_container SERIES: fail unless this is an ubuntu:SERIES
-# system; a source package is built on the series it targets.
+# The manifest's series is also the changelog distribution and image tag.
+target_distro() {
+	case $1 in
+	trixie) printf 'debian\n' ;;
+	*) printf 'ubuntu\n' ;;
+	esac
+}
+
+build_series_version() {
+	if [[ $1 == trixie ]]; then printf '13\n'; else series_version "$1"; fi
+}
+
 require_series_container() {
-	local codename
+	local distro
+	distro=$(target_distro "$1")
 	# shellcheck source=/dev/null
-	codename=$(. /etc/os-release && printf '%s' "${VERSION_CODENAME:-}")
-	[[ $codename == "$1" ]] ||
-		die "running on '${codename:-unknown}'; build $1 packages in an ubuntu:$1 container"
+	(
+		. /etc/os-release
+		[[ ${ID:-} == "$distro" && ${VERSION_CODENAME:-} == "$1" ]] ||
+			die "running on ${ID:-unknown}:${VERSION_CODENAME:-unknown}; build $1 packages in $distro:$1"
+	)
 }
 
 # changelog_identity: export DEBFULLNAME and DEBEMAIL, which name the author
@@ -415,6 +440,7 @@ changelog_identity() {
 # when PPA has dependencies.
 add_ppa_dependency_sources() {
 	local ppa=$1 series=$2 dep
+	[[ $series != trixie ]] || return 0
 	local -a deps
 	ppa_dependencies "$ppa" >/dev/null # dies on an unknown PPA
 	mapfile -t deps < <(ppa_dependencies "$ppa")

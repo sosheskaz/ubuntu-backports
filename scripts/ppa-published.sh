@@ -24,6 +24,7 @@ cd "$(dirname "$0")/.."
 usage='usage: ppa-published.sh PACKAGE SERIES [--wait SECONDS]'
 package=${1:?$usage}
 series=${2:?$usage}
+[[ $(target_distro "$series") == ubuntu ]] || die "Launchpad does not publish $series"
 wait_seconds=0
 if (($# > 2)); then
 	[[ $3 == --wait && ${4:-} =~ ^[0-9]+$ && $# -eq 4 ]] || die "$usage"

@@ -49,7 +49,7 @@ jobs:
             push) args=(--base "$PUSH_BEFORE") ;;
             *) if [[ -n $INPUT_PACKAGE ]]; then args=(--package "$INPUT_PACKAGE"); else args=(--all); fi ;;
           esac
-          matrix=$(scripts/changed-packages.sh "${args[@]}")
+          matrix=$(scripts/changed-packages.sh --ubuntu-only "${args[@]}")
           count=$(jq '.include | length' <<<"$matrix")
           echo "matrix=$matrix" >>"$GITHUB_OUTPUT"
           echo "count=$count" >>"$GITHUB_OUTPUT"

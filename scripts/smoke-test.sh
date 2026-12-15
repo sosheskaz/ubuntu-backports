@@ -22,6 +22,10 @@ debsdir=$(abs_dir "${2:?$usage}")
 cd "$(dirname "$0")/.."
 manifest_load "packages/$package.env"
 # shellcheck source=/dev/null
+series=$(. /etc/os-release && printf '%s' "${VERSION_CODENAME:-}")
+manifest_targets "$series"
+require_series_container "$series"
+# shellcheck source=/dev/null
 series_ver=$(. /etc/os-release && printf '%s' "${VERSION_ID:-}")
 version=$(manifest_version "$series_ver")
 

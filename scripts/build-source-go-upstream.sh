@@ -34,12 +34,12 @@ manifest_load "packages/$package.env"
 manifest_targets "$series"
 require_series_container "$series"
 changelog_identity
-if [[ -n ${LP_USER:-} ]]; then
+if [[ $series != trixie && -n ${LP_USER:-} ]]; then
 	[[ $LP_USER =~ $PACKAGE_NAME_RE ]] || die "LP_USER is invalid (repository variable, see README)"
 fi
 
 # Separate assignments: a failure nested in $(...) arguments would be ignored.
-series_ver=$(series_version "$series")
+series_ver=$(build_series_version "$series")
 version=$(manifest_version "$series_ver")
 upstream=$MANIFEST_UPSTREAM_VERSION
 log "packaging $MANIFEST_DEP_NAME $MANIFEST_UPSTREAM_TAG ($MANIFEST_UPSTREAM_COMMIT) for $series as $package $version"
@@ -61,9 +61,9 @@ go_upstream_check_tree "$pristine"
 
 # Before the slow part: the PPA, or Ubuntu itself, may already have an orig
 # tarball by this name, which this upload must then use.
-if [[ -n ${LP_USER:-} ]]; then
+if [[ $series != trixie && -n ${LP_USER:-} ]]; then
 	reuse_published_orig "$LP_USER" "$MANIFEST_PPA" "$orig" "$pristine"
-else
+elif [[ $series != trixie ]]; then
 	log "LP_USER not set; not checking Launchpad for orig tarballs it already has"
 fi
 
@@ -97,7 +97,7 @@ mkdir "$work/vendored"
 go_upstream_vendor "$pristine" "$work/vendored/vendor"
 vendor_tar="$work/${package}_$upstream.orig-vendor.tar.xz"
 go_upstream_vendor_tarball "$work/vendored/vendor" "$vendor_tar"
-if [[ -n ${LP_USER:-} ]]; then
+if [[ $series != trixie && -n ${LP_USER:-} ]]; then
 	reuse_published_orig "$LP_USER" "$MANIFEST_PPA" "$vendor_tar" "$work/vendored/vendor"
 fi
 

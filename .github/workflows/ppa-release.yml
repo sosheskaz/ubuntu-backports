@@ -39,7 +39,7 @@ jobs:
           if [[ $EVENT == pull_request ]]; then INPUT_PACKAGE=htop; fi
           args=(--all)
           if [[ -n $INPUT_PACKAGE ]]; then args=(--package "$INPUT_PACKAGE"); fi
-          matrix=$(scripts/changed-packages.sh "${args[@]}")
+          matrix=$(scripts/changed-packages.sh --ubuntu-only "${args[@]}")
           # ppa-release.sh checks Debian backports only. ppa:backports also
           # holds programs built from upstream releases (SOURCE=go-upstream).
           . scripts/lib/common.sh
