@@ -81,13 +81,10 @@ if ((MANIFEST_RUST_VENDOR)); then
 		# Rust links its standard library into each executable; its MIT terms
 		# ask copies to carry its notices (packaging/rust/rust-std-license.mk).
 		if ((deb_executables)); then
-			f=usr/share/doc/$name/rust/copyright
-			[[ -f $contents/$f ]] || die "$(basename "$deb") does not ship /$f, the Rust standard library's license"
-			if ! grep -q 'The Rust Project Developers' "$contents/$f" ||
-				! grep -q 'Permission is hereby granted' "$contents/$f"; then
-				die "/$f in $(basename "$deb") lacks the Rust standard library's notice or MIT terms"
-			fi
-			log "$(basename "$deb") ships the Rust standard library's license at /$f"
+			f=usr/share/doc/$name/rust
+			(cd "$contents" && rust_std_license_check "$f") ||
+				die "$(basename "$deb") does not ship the Rust standard library's notices in /$f"
+			log "$(basename "$deb") ships the Rust standard library's notices in /$f: $(cd "$contents/$f" && echo * upstream/*)"
 		fi
 		for f in "usr/share/doc/$name/Cargo.lock" "usr/share/doc/$name/Cargo.lock.gz"; do
 			if [[ -f $contents/$f ]]; then

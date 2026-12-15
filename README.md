@@ -252,10 +252,13 @@ Every vendored package must pass these checks:
   the package ships its `Cargo.lock` in `/usr/share/doc/<package>/`, and with
   `RUST_TOOLCHAIN` set, its `Static-Built-Using` field names that rustc.
 - rustc links the Rust standard library into every executable, so each
-  package with one also ships the standard library's license, from the
-  toolchain's `libstd-rust-<version>-dev`, in
-  `/usr/share/doc/<package>/rust/copyright`
-  ([`packaging/rust/rust-std-license.mk`](packaging/rust/rust-std-license.mk)).
+  package with one also ships its notices in `/usr/share/doc/<package>/rust/`
+  ([`packaging/rust/rust-std-license.mk`](packaging/rust/rust-std-license.mk)):
+  `copyright`, Ubuntu's file from the toolchain's `libstd-rust-<version>-dev`,
+  which also covers the crates linked into std; and upstream Rust's own
+  `COPYRIGHT`, `LICENSE-MIT` and `LICENSE-APACHE` in `upstream/`, from the
+  toolchain's `rust-<version>-src`, which the vendoring adds to the build
+  dependencies.
 
 What this means for the people installing these packages:
 

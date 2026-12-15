@@ -75,7 +75,8 @@ Build-Depends-Arch:
  rustc:native,
  libstd-rust-dev,
  rustc-1.97:native,
- cargo-1.97:native
+ cargo-1.97:native,
+ rust-1.97-src
 Maintainer: Debian Rust Maintainers <pkg-rust-maintainers@alioth-lists.debian.net>
 X-Cargo-Crate: foo
 XS-Vendored-Sources-Rust: clap@4.6.7, serde@1.0.228
@@ -122,6 +123,8 @@ example_without_a_toolchain_the_series_default_rustc_builds_it() {
 	helper rewrite-rules rules ''
 
 	assert_not_contains 'rustc-1.' "$(cat control)"
+	# Upstream Rust's notices come from the default toolchain's source.
+	assert_contains $' libstd-rust-dev,\n rust-src\n' "$(cat control)"$'\n'
 	assert_not_contains 'PATH' "$(cat rules)"
 	assert_contains 'export CARGO_VENDOR_DIR = rust-vendor' "$(cat rules)"
 }
@@ -439,7 +442,8 @@ Build-Depends:
  cargo-auditable
 Build-Depends-Arch:
  cargo:native,
- rustc:native
+ rustc:native,
+ rust-src
 Standards-Version: 4.7.2
 XS-Vendored-Sources-Rust: clap@4.6.7
 EOF
@@ -456,7 +460,7 @@ test_a_selected_toolchain_replaces_the_default_rustc_version_requirement() {
 	# rustc-1.97 brings its own compiler and std; vendoring already checked it
 	# against every crate's rust-version. cargo stays: the default one runs.
 	helper rewrite-control control 1.97 'clap@4.6.7'
-	assert_contains $'Build-Depends-Arch:\n cargo:native,\n rustc:native,\n libstd-rust-dev,\n rustc-1.97:native,\n cargo-1.97:native\n' "$(cat control)"$'\n'
+	assert_contains $'Build-Depends-Arch:\n cargo:native,\n rustc:native,\n libstd-rust-dev,\n rustc-1.97:native,\n cargo-1.97:native,\n rust-1.97-src\n' "$(cat control)"$'\n'
 
 	# Without one, the series' default rustc must meet Debian's requirement.
 	helper rewrite-control unversioned-toolchain '' 'clap@4.6.7'
@@ -525,7 +529,8 @@ Source: rust-foo
 Build-Depends:
  debhelper-compat (= 13),
  dh-sequence-cargo,
- cargo-auditable
+ cargo-auditable,
+ rust-src
 # about the next field
 Standards-Version: 4.7.2
 Rules-Requires-Root: no
@@ -553,6 +558,37 @@ test_only_debcargo_packages_are_rewritten() {
 	assert_fails 'already sets DH_ALWAYS_EXCLUDE' helper rewrite-rules rules 1.97
 	printf '#!/usr/bin/make -f\n%%:\n\tdh $@ --buildsystem cargo\nexecute_after_dh_installdocs:\n\ttrue\n' >rules
 	assert_fails 'already defines execute_after_dh_installdocs' helper rewrite-rules rules 1.97
+	# GNU Make reads a target after leading spaces, and among several targets.
+	printf '#!/usr/bin/make -f\n%%:\n\tdh $@ --buildsystem cargo\n  execute_after_dh_installdocs:\n\ttrue\n' >rules
+	assert_fails 'already defines execute_after_dh_installdocs' helper rewrite-rules rules 1.97
+	printf '#!/usr/bin/make -f\n%%:\n\tdh $@ --buildsystem cargo\nexecute_after_dh_installman execute_after_dh_installdocs::\n\ttrue\n' >rules
+	assert_fails 'already defines execute_after_dh_installdocs' helper rewrite-rules rules 1.97
+	# Neither the -arch target, a variable of that name, nor a recipe is that rule.
+	printf '#!/usr/bin/make -f\n%%:\n\tdh $@ --buildsystem cargo\nexecute_after_dh_installdocs-arch:\n\techo execute_after_dh_installdocs: done\nexecute_after_dh_installdocs := x\n' >rules
+	helper rewrite-rules rules 1.97
+}
+
+test_rusts_license_must_be_ubuntus_file_with_upstreams_notices() {
+	new_scratch
+	# What packaging/rust/rust-std-license.mk installs, after dh_compress.
+	mkdir -p rust/upstream
+	printf 'Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\nUpstream-Name: rust\n\nFiles: *\nCopyright: 2012-2025 The Rust Project Developers (see AUTHORS.txt)\nLicense: MIT or Apache-2.0\n' >rust/copyright
+	printf 'Short version for non-lawyers:\n\nIt is Copyright (c) The Rust Project Contributors.\n' >rust/upstream/COPYRIGHT
+	printf 'Copyright (c) The Rust Project Contributors\n\nPermission is hereby granted, free of charge, to any\n' >rust/upstream/LICENSE-MIT
+	printf 'Apache License\nVersion 2.0, January 2004\n' | gzip -n >rust/upstream/LICENSE-APACHE.gz
+	std_license_check rust
+
+	# Ubuntu's file alone credits "Developers", not upstream's notice.
+	mv rust/upstream/LICENSE-MIT LICENSE-MIT
+	assert_fails 'rust/upstream/LICENSE-MIT: missing' std_license_check rust
+	printf 'Copyright (c) The Rust Project Developers\n\nPermission is hereby granted, free of charge, to any\n' | gzip -n >rust/upstream/LICENSE-MIT.gz
+	assert_fails "rust/upstream/LICENSE-MIT: lacks upstream Rust's notice" std_license_check rust
+	rm rust/upstream/LICENSE-MIT.gz
+	mv LICENSE-MIT rust/upstream/LICENSE-MIT
+
+	# Vendored crates' notices name the Rust Project and carry MIT terms too.
+	cp "$repo_root/packages/dust.vendor-copyright" rust/copyright
+	assert_fails "rust/copyright: not Ubuntu's copyright file for Rust" std_license_check rust
 }
 
 # --- Fixtures ----------------------------------------------------------------
@@ -708,6 +744,14 @@ ppa_publishes() { ppa_accepts "$1" "$2" && cp -- "$1" "fake/files/$2"; }
 
 # ubuntu_publishes TARBALL NAME: Ubuntu's primary archive has TARBALL as NAME.
 ubuntu_publishes() { cp -- "$1" "fake/primary/$2"; }
+
+std_license_check() {
+	(
+		# shellcheck source=scripts/lib/common.sh
+		. "$repo_root/scripts/lib/common.sh"
+		rust_std_license_check "$1"
+	)
+}
 
 reuse() {
 	(

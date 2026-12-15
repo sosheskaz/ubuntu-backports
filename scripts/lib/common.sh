@@ -594,6 +594,24 @@ archive_file() {
 		--output "$2" --write-out '%{http_code}' "$1"
 }
 
+# rust_std_license_check DIR: DIR, a binary package's usr/share/doc/<package>/rust,
+# holds what packaging/rust/rust-std-license.mk installs: Ubuntu's copyright
+# file for Rust, and upstream Rust's COPYRIGHT, LICENSE-MIT and LICENSE-APACHE
+# in upstream/, which dh_compress may have gzipped. Vendored crates' notices also name the
+# Rust Project and carry MIT terms, so it checks for these files by what only
+# they contain.
+rust_std_license_check() {
+	local dir=$1 up=$1/upstream f text
+	grep -qx 'Upstream-Name: rust' "$dir/copyright" 2>/dev/null ||
+		die "$dir/copyright: not Ubuntu's copyright file for Rust"
+	for f in COPYRIGHT LICENSE-MIT LICENSE-APACHE; do
+		[[ -f $up/$f || -f $up/$f.gz ]] || die "$up/$f: missing"
+	done
+	if [[ -f $up/LICENSE-MIT ]]; then text=$(<"$up/LICENSE-MIT"); else text=$(gzip -dc -- "$up/LICENSE-MIT.gz"); fi
+	[[ $text == *'The Rust Project Contributors'* && $text == *'Permission is hereby granted'* ]] ||
+		die "$up/LICENSE-MIT: lacks upstream Rust's notice (The Rust Project Contributors) or its MIT terms"
+}
+
 # reuse_published_orig LP_USER PPA TARBALL TREE
 # TARBALL is an orig tarball (or component) generated here, holding the
 # directory TREE (e.g. rust-vendor). Launchpad accepts a file name once per

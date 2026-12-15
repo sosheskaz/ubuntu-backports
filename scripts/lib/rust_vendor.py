@@ -427,11 +427,14 @@ def rewrite_control(
         ]:
             # Ubuntu's cargo wrapper embeds the crate list in each binary.
             kept.append("cargo-auditable")
-        if lname == arch_field and trixie_msrv:
-            kept += [f"rustc:native (>= {trixie_msrv})", "cargo:native (>= 1.97)"]
-        if lname == arch_field and toolchain:
-            kept += [f"rustc-{toolchain}:native", f"cargo-{toolchain}:native"]
         if lname == arch_field:
+            if trixie_msrv:
+                kept += [f"rustc:native (>= {trixie_msrv})", "cargo:native (>= 1.97)"]
+            if toolchain:
+                kept += [f"rustc-{toolchain}:native", f"cargo-{toolchain}:native"]
+            # rust-std-license.mk copies upstream Rust's notice from the source
+            # of the toolchain that links std into each executable.
+            kept.append(f"rust-{toolchain}-src" if toolchain else "rust-src")
             kept += added
         field[1] = format_relations(kept)
     if not removed:
@@ -488,7 +491,14 @@ def rewrite_rules(rules_path, toolchain):
         die(
             f"{rules_path}: already sets DH_ALWAYS_EXCLUDE; merge rust-vendor/ into it by hand"
         )
-    if re.search(rf"^{STD_LICENSE_TARGET}\s*:", text, re.MULTILINE):
+    # A rule line: GNU Make allows leading spaces and several targets; a
+    # tab-led line is a recipe, and := or ::= assigns a variable.
+    other = r"[^\s:=#]+"
+    defines_target = re.compile(
+        rf"^ *(?:{other}[ \t]+)*{re.escape(STD_LICENSE_TARGET)}(?:[ \t]+{other})*[ \t]*::?(?!:?=)",
+        re.MULTILINE,
+    )
+    if defines_target.search(text):
         die(
             f"{rules_path}: already defines {STD_LICENSE_TARGET}; add {STD_LICENSE_MK}'s recipe to it by hand"
         )
