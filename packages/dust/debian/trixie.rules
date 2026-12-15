@@ -5,6 +5,8 @@ CARGO_HOME_DIR := $(CURDIR)/debian/.cargo-home
 
 export CARGO_HOME := $(CARGO_HOME_DIR)
 export CARGO_NET_OFFLINE := true
+# Let debhelper strip the packaged binary after Cargo injects the audit data.
+export CARGO_PROFILE_RELEASE_STRIP := none
 # The orig component includes Cargo.toml.orig files covered by crate checksums.
 export DH_ALWAYS_EXCLUDE = rust-vendor/
 
@@ -24,12 +26,15 @@ override_dh_auto_configure:
 
 override_dh_auto_build:
 	cd '$(BUILD)' && cargo auditable build --release --frozen
+	readelf --section-headers --wide '$(BUILD)/target/release/dust' | grep ' \.dep-v0 '
+	# Integration tests can relink target/release/dust without the audit wrapper.
+	cp '$(BUILD)/target/release/dust' '$(BUILD)/dust-audited'
 
 override_dh_auto_test:
 	cd '$(BUILD)' && cargo test --release --frozen
 
 override_dh_auto_install:
-	install -D -m 0755 '$(BUILD)/target/release/dust' debian/du-dust/usr/bin/dust
+	install -D -m 0755 '$(BUILD)/dust-audited' debian/du-dust/usr/bin/dust
 	install -D -m 0644 '$(BUILD)/Cargo.lock' debian/du-dust/usr/share/doc/du-dust/Cargo.lock
 
 override_dh_auto_clean:
