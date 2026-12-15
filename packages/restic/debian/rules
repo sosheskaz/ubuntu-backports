@@ -46,7 +46,8 @@ override_dh_auto_build:
 # keep restic's cache there; debhelper gives dh_auto_test one, but this
 # override bypasses it. FUSE needs a device the builders lack (Debian's
 # rules turn these tests off too); tests of the remote backends skip
-# themselves without a server or credentials.
+# themselves without a server or credentials. The tests that back up a
+# command's output run "python" (debian/control: python-is-python3).
 override_dh_auto_test:
 ifeq (,$(filter nocheck,$(DEB_BUILD_OPTIONS)))
 	mkdir -p '$(BUILD)/home'

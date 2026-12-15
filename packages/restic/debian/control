@@ -2,7 +2,8 @@ Source: restic
 Section: utils
 Priority: optional
 Maintainer: @MAINTAINER@
-Build-Depends: debhelper-compat (= 13), @GO_BUILD_DEPENDS@
+# The backup-from-command tests run "python".
+Build-Depends: debhelper-compat (= 13), @GO_BUILD_DEPENDS@, python-is-python3 <!nocheck>
 Standards-Version: 4.7.4
 Homepage: https://restic.net/
 Rules-Requires-Root: no
