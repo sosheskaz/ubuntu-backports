@@ -164,6 +164,7 @@ example_every_vendored_crate_must_be_under_allowlisted_licences() {
 	write_crate vendor/clap 4.6.7 1.85 --license='MIT OR Apache-2.0'
 	write_crate vendor/unicode-ident 1.0.22 1.31 --license='(MIT OR Apache-2.0) AND Unicode-3.0'
 	write_crate vendor/memchr 2.7.6 1.61 --license='Unlicense/MIT' # crates.io's legacy "/" means OR
+	write_crate vendor/option-ext 0.2.0 1.31 --license='MPL-2.0' # copyleft for its own files only
 	# Another platform's stub ships no code, so its licence does not matter.
 	write_crate vendor/windows-only 1.0.0 1.70 --stub --license='GPL-3.0-only'
 	helper licenses vendor

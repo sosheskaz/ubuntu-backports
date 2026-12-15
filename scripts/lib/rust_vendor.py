@@ -108,10 +108,11 @@ def vendored_crates(vendor_dir):
         )
 
 
-# Permissive licences (SPDX identifiers) a vendored crate may be used under:
-# their terms ask nothing of the PPA beyond keeping notices, which the source
-# package does. Anything else, weak copyleft such as MPL-2.0 or LGPL included,
-# is a decision for a human, not this check.
+# Licences (SPDX identifiers) a vendored crate may be used under. The
+# permissive ones ask nothing of the PPA beyond keeping notices, which the
+# source package does. MPL-2.0 is copyleft for the covered files only, and
+# the source package carries them. Anything else, LGPL included, is a
+# decision for a human, not this check.
 LICENSE_ALLOWLIST = {
     "0BSD",
     "Apache-2.0",
@@ -123,6 +124,7 @@ LICENSE_ALLOWLIST = {
     "ISC",
     "MIT",
     "MIT-0",
+    "MPL-2.0",
     "Unicode-3.0",
     "Unicode-DFS-2016",
     "Unlicense",
