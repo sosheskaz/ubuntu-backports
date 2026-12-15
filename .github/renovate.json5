@@ -58,6 +58,22 @@
       datasourceTemplate: 'github-releases',
       versioningTemplate: 'semver',
     },
+    {
+      // SOURCE=crates-io manifests: a crate version. crates.io never replaces
+      // a published version, and the build checks the .crate against its
+      // index, so there is no digest to update. semver, not the datasource's
+      // default cargo versioning, which reads 0.4.1 as the range ^0.4.1 that
+      // 0.4.2 already satisfies. See README "Rust programs from crates.io".
+      customType: 'regex',
+      managerFilePatterns: [
+        '/^packages/[^/]+\\.env$/',
+      ],
+      matchStrings: [
+        '#\\s*renovate:\\s*datasource=crate\\s+depName=(?<depName>\\S+)\\s*\\n\\s*CRATE_VERSION=(?<currentValue>\\S+)',
+      ],
+      datasourceTemplate: 'crate',
+      versioningTemplate: 'semver',
+    },
   ],
   packageRules: [
     {

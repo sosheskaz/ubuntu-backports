@@ -1,0 +1,11 @@
+#!/usr/bin/make -f
+# lolcrab's debian/rules. dh-cargo builds it from the crates in rust-vendor/:
+# scripts/rust-vendor.sh adds the settings for that below this comment, and
+# the Rust standard library's license (README "Rust programs from crates.io").
+#
+# No shell completions. build.rs reads OUT_DIR with option_env!, so it writes
+# them only if OUT_DIR is in cargo's own environment; upstream's release
+# workflow exports OUT_DIR=target for that, and this package does not.
+
+%:
+	dh $@ --buildsystem cargo

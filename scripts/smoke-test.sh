@@ -5,7 +5,8 @@
 #
 # Default check: every .deb has this series' package version, installs, and
 # dpkg reports it installed at that version. Vendored Rust packages
-# (RUST_VENDOR=1) must also embed their crate list in every executable and
+# (RUST_VENDOR=1, and every SOURCE=crates-io package) must also embed their
+# crate list in every executable and
 # ship the Cargo.lock they were built from and the Rust standard library's
 # license. The recorded compiler must match the Trixie build's rustc or the
 # manifest's versioned Ubuntu toolchain. Go packages (SOURCE=go-release or go-upstream) must ship

@@ -4,7 +4,7 @@ Automated package builds for Debian 13 (Trixie) and Ubuntu 26.04 (Resolute). Ubu
 
 | PPA | What it carries |
 |---|---|
-| [`ppa:sosheskaz/backports`](https://launchpad.net/~sosheskaz/+archive/ubuntu/backports) | Newer versions of selected packages Ubuntu ships: backported from Debian with Debian's packaging, or, where Debian's doesn't build, built from upstream releases. |
+| [`ppa:sosheskaz/backports`](https://launchpad.net/~sosheskaz/+archive/ubuntu/backports) | Other people's software, newer than Ubuntu ships it or not in Ubuntu at all: backported from Debian with Debian's packaging, or built from upstream releases where Debian's packaging doesn't build or Debian has none. |
 | [`ppa:sosheskaz/ppa`](https://launchpad.net/~sosheskaz/+archive/ubuntu/ppa) | Software I write, built from its GitHub releases. |
 
 When Debian or an upstream project publishes a new version of a tracked
@@ -26,6 +26,7 @@ publishes the binaries.
 | [fd](packages/fd.env) (`fd-find`) | `forky` (testing) | `resolute` (26.04) | Newer than resolute's 10.3.0; built from vendored crates (see [Rust packages](#rust-packages)). The command is `fdfind`, as in Ubuntu's package |
 | [fzf](packages/fzf.env) | upstream ([junegunn/fzf](https://github.com/junegunn/fzf)) | `resolute` (26.04) | Newer than resolute's 0.67.0; built from upstream releases, since Debian's packaging needs tools resolute lacks (see [Go programs from upstream](#go-programs-from-upstream)) |
 | [restic](packages/restic.env) | upstream ([restic/restic](https://github.com/restic/restic)) | `resolute` (26.04) | Newer than resolute's 0.18.1; built from upstream releases with the PPA's Go 1.27, since Debian's 0.20.0 needs `dh-go` and a Go newer than resolute's (see [Go programs from upstream](#go-programs-from-upstream)) |
+| [lolcrab](packages/lolcrab.env) | upstream ([crates.io](https://crates.io/crates/lolcrab)) | `resolute` (26.04) | lolcat with gradients and noise; neither Ubuntu nor Debian packages it. Built from its crates.io release (see [Rust programs from crates.io](#rust-programs-from-cratesio)) |
 
 ### `ppa:sosheskaz/ppa`
 
@@ -81,7 +82,7 @@ installed with them.
 
 ## Using `ppa:sosheskaz/backports`
 
-The PPA carries every backport in this repository. **Pin it below the Ubuntu
+The PPA carries every package in the table above. **Pin it below the Ubuntu
 archive and opt in per package.** The Ubuntu 26.04 example below opts into
 `htop`. Install these pins before adding the PPA:
 
@@ -125,8 +126,8 @@ policy` also shows the origins and priorities for each candidate.
 
 Priority 100 keeps Ubuntu preferred for other package names available from its
 regular archive. A package only available from the PPA, such as the Go 1.27
-toolchain on Ubuntu 26.04, can still be installed by name or pulled in as a
-dependency. APT may also update already installed PPA packages at priority 100.
+toolchain or lolcrab on Ubuntu 26.04, can still be installed by name or pulled
+in as a dependency. APT may also update already installed PPA packages at priority 100.
 
 To return to Ubuntu packages, disable the PPA source, remove
 `/etc/apt/preferences.d/sosheskaz-backports`, and run `sudo apt update`. Use
@@ -152,7 +153,8 @@ that contains the exact source version. APT uses it only when the live suite
 lacks that version and still verifies Debian's signature and file hashes.
 
 Programs in `ppa:sosheskaz/ppa`, and [Go programs built from
-upstream](#go-programs-from-upstream) in `ppa:sosheskaz/backports`, are versioned
+upstream](#go-programs-from-upstream) and [Rust programs from
+crates.io](#rust-programs-from-cratesio) in `ppa:sosheskaz/backports`, are versioned
 `<release>-0ppa<revision>~ubuntu<series version>.1`, for example
 `0.5.1-0ppa1~ubuntu26.04.1`, as [`ppa:git-core/ppa`](https://launchpad.net/~git-core/+archive/ubuntu/ppa)
 versions git. The `-0` revision marks packaging that isn't Debian's, so a
@@ -388,12 +390,54 @@ GO_TOOLCHAIN=1.26
   so Ubuntu's or Debian's own package of the same release sorts above it.
   Renovate's pull requests for these wait out the usual soak period.
 
+## Rust programs from crates.io
+
+A Rust program that neither Ubuntu nor Debian packages can go into the
+backports PPA from its crates.io release, with packaging from this
+repository:
+
+```sh
+# renovate: datasource=crate depName=<crate>
+CRATE_VERSION=<version, e.g. 0.4.1>
+SOURCE=crates-io
+PPA=backports
+SERIES="resolute"
+```
+
+- `CRATE_VERSION` must stay on the line after the comment, unquoted. There
+  is no digest to pin: crates.io never replaces a published version, and the
+  build reads the crate's entry in the crates.io index, refuses a yanked
+  version, and checks the downloaded `.crate` against the index's SHA-256,
+  which the changelog entry records.
+- The `.crate` is `<name>_<version>.orig.tar.gz`, byte for byte, and must
+  include upstream's `Cargo.lock` (cargo packages it for crates with a
+  binary).
+- Packaging goes in `packages/<name>/debian/` (at least `control`, `rules`
+  and `copyright`), over the shared files in
+  [`packaging/rust`](packaging/rust/debian). `control` fills the
+  `@MAINTAINER@` placeholder and lists no `librust-*` crates; `rules` runs
+  `dh $@ --buildsystem cargo` and must not define
+  `execute_after_dh_installdocs` (see [lolcrab's](packages/lolcrab/debian)).
+- The crates are then vendored as for a [Rust package](#rust-packages), with
+  the same checks, notice review and standard library license, and
+  `RUST_TOOLCHAIN` works the same way. `packages/<name>/debian/copyright`
+  covers the crate itself; the vendored crates' notices are appended to it.
+- `SERIES` lists Ubuntu series only: this mode has no Trixie packaging yet.
+- Versions follow `ppa:sosheskaz/ppa`'s scheme (see [Versions](#versions));
+  `REVISION` republishes the same crate version.
+- `CRATE_VERSION` is a stable release, `X.Y.Z`. Pre-releases are refused:
+  dpkg cannot order every semver pre-release as semver does (it would put
+  `1.0.0-rc-fix` below `1.0.0-rc`), and Renovate proposes none from a stable
+  version. A release published with build metadata (`0.18.8+1.9.7`) is
+  written without it, as Renovate writes it; the build finds it in the index,
+  and the Debian version leaves the metadata out.
+
 ## How it works
 
 | Piece | What it does |
 |---|---|
-| [`.github/renovate.json5`](.github/renovate.json5) | Tracks each manifest (Debian backports with the `deb` datasource, Go programs with `github-release-attachments`, or `github-releases` when built from upstream tags) and opens one PR per package. On PRs, `renovate.yml` checks that the PR's own config tracks every manifest. |
-| [`build.yml`](.github/workflows/build.yml) | On every PR and push: plans the changed packages, then in the target Ubuntu or Debian container on amd64 and arm64 builds the source package unsigned (a Debian backport with `backportpackage`, vendoring crates for [Rust packages](#rust-packages); a Go program from its release, with [`packaging/go`](packaging/go/debian)), builds binaries and smoke-tests them. For Ubuntu targets it also rehearses signing and `dput` with a throwaway key. Build jobs use no secrets. `build-result` is the single required check. |
+| [`.github/renovate.json5`](.github/renovate.json5) | Tracks each manifest (Debian backports with the `deb` datasource, Go programs with `github-release-attachments`, or `github-releases` when built from upstream tags, crates with `crate`) and opens one PR per package. On PRs, `renovate.yml` checks that the PR's own config tracks every manifest. |
+| [`build.yml`](.github/workflows/build.yml) | On every PR and push: plans the changed packages, then in the target Ubuntu or Debian container on amd64 and arm64 builds the source package unsigned (a Debian backport with `backportpackage`, vendoring crates for [Rust packages](#rust-packages); a Go program from its release, with [`packaging/go`](packaging/go/debian); a Rust program from [crates.io](#rust-programs-from-cratesio)), builds binaries and smoke-tests them. For Ubuntu targets it also rehearses signing and `dput` with a throwaway key. Build jobs use no secrets. `build-result` is the single required check. |
 | [`upload.yml`](.github/workflows/upload.yml) | On merge to `main` (or manually, for one package): skips versions the package's PPA already has, builds the source package without the key, then signs it, runs `dput` in the `launchpad` environment, and waits (up to 30 minutes) for Launchpad to accept the upload, since Launchpad accepts or rejects uploads after the transfer. |
 | [`ppa-release.yml`](.github/workflows/ppa-release.yml) | Every six hours and on request: checks each Debian backport's exact version on Launchpad and installs it from the signed PPA in a clean Ubuntu container on amd64 and arm64. |
 | [`scripts/`](scripts) | The steps above, runnable on their own in the target container. |

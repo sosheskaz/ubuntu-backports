@@ -234,7 +234,7 @@ test_manifest_errors_name_the_problem() {
 	assert_fails "PPA must name one of this repository's PPAs" scripts/changed-packages.sh --package htop
 
 	write_manifest htop $'# renovate: suite=forky depName=htop\nDEBIAN_VERSION=3.5.3-1\nSOURCE=debian-backport\nPPA=backports\nREVISION=2\nSERIES=resolute'
-	assert_fails "are for SOURCE=go-release" scripts/changed-packages.sh --package htop
+	assert_fails "REVISION is not for SOURCE=debian-backport; PPA_REVISION republishes one" scripts/changed-packages.sh --package htop
 
 	write_manifest htop $'# renovate: suite=forky depName=htop\nDEBIAN_VERSION=3.5.3-1\nSOURCE=debian-backport\nPPA=backports\nSERIES=resolute\nRUST_VENDOR=yes'
 	assert_fails "RUST_VENDOR must be 0 or 1" scripts/changed-packages.sh --package htop
@@ -291,7 +291,10 @@ test_go_release_manifest_errors_name_the_problem() {
 	assert_fails "invalid REVISION" scripts/changed-packages.sh --package swys
 
 	write_manifest swys "$comment"$'\nUPSTREAM_TAG=v0.5.1\nSOURCE_SHA256='"$SHA"$'\n'"$rest"$'\nRUST_VENDOR=1'
-	assert_fails "RUST_VENDOR and RUST_TOOLCHAIN are for SOURCE=debian-backport" scripts/changed-packages.sh --package swys
+	assert_fails "SOURCE_PACKAGE and RUST_VENDOR are for SOURCE=debian-backport" scripts/changed-packages.sh --package swys
+
+	write_manifest swys "$comment"$'\nUPSTREAM_TAG=v0.5.1\nSOURCE_SHA256='"$SHA"$'\n'"$rest"$'\nRUST_TOOLCHAIN=1.97'
+	assert_fails "RUST_TOOLCHAIN is for SOURCE=debian-backport or crates-io" scripts/changed-packages.sh --package swys
 }
 
 test_manifest_accepts_epochs_and_source_package_override() {
