@@ -17,6 +17,7 @@ publishes the binaries.
 
 | Package | Debian suite | Ubuntu series | Why |
 |---|---|---|---|
+| [zoxide](packages/zoxide.env) | `forky` (testing) | `resolute` (26.04) | Newer than resolute's 0.9.8; built from vendored crates with rustc 1.97 (see [Rust packages](#rust-packages)) |
 | [golang-1.27](packages/golang-1.27.env) | `forky` (testing) | `resolute` (26.04) | Go 1.27 toolchain (`/usr/lib/go-1.27/bin/go`); `resolute` has Go 1.26. `ppa:sosheskaz/ppa` builds with it. |
 | [htop](packages/htop.env) | `forky` (testing) | `resolute` (26.04) | 3.5.x adds the `CONTAINER` column, the `DiskIORate` meter and `show_cpu_smt_labels` |
 | [dust](packages/dust.env) (`du-dust`) | `forky` (testing) | `resolute` (26.04) | Newer than resolute's 1.2.4; built from vendored crates (see [Rust packages](#rust-packages)) |
@@ -187,8 +188,10 @@ Every vendored package must pass these checks:
 
 - Vendoring may drop lockfile entries that Debian's patches made unused, but
   never add a crate or change a checksum.
-- Every crate with code must be available under a permissive licence from
-  `LICENSE_ALLOWLIST` in [`scripts/lib/rust_vendor.py`](scripts/lib/rust_vendor.py).
+- Every crate with code must be available under licences from
+  `LICENSE_ALLOWLIST` in [`scripts/lib/rust_vendor.py`](scripts/lib/rust_vendor.py):
+  permissive ones, and MPL-2.0, whose copyleft covers only the crate's own
+  files, which the source package carries.
 - `packages/<name>.vendor-copyright` supplies reviewed DEP-5 stanzas for the
   vendored crates. The build checks `packages/<name>.vendor-inventory` against
   the actual vendor tarball and appends the notices to `debian/copyright`.
