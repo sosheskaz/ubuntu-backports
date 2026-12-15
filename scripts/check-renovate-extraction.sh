@@ -7,6 +7,8 @@
 #     repository), UPSTREAM_TAG and SOURCE_SHA256 as the digest.
 #   go-upstream: github-releases datasource, depName (the repository),
 #     UPSTREAM_TAG and UPSTREAM_COMMIT as the digest.
+#   crates-io: crate datasource, depName (the crate) and CRATE_VERSION; the
+#     build checks the crate against the crates.io index instead of a digest.
 #
 # Runs Renovate's local platform (lookup dry run, no writes). go-release and
 # go-upstream lookups query GitHub, which Renovate skips without GITHUB_COM_TOKEN (any
@@ -49,6 +51,7 @@ for manifest in packages/*.env; do
 	debian-backport) want="$MANIFEST_DEP_NAME=$MANIFEST_DEBIAN_VERSION@ (deb)" ;;
 	go-release) want="$MANIFEST_DEP_NAME=$MANIFEST_UPSTREAM_TAG@$MANIFEST_SOURCE_SHA256 (github-release-attachments)" ;;
 	go-upstream) want="$MANIFEST_DEP_NAME=$MANIFEST_UPSTREAM_TAG@$MANIFEST_UPSTREAM_COMMIT (github-releases)" ;;
+	crates-io) want="$MANIFEST_DEP_NAME=$MANIFEST_RELEASE_VERSION@ (crate)" ;;
 	esac
 	got="$dep=$value@$digest ($datasource)"
 	problem=''

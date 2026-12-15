@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Build an unsigned source package for PACKAGE: a backport from Debian
 # (SOURCE=debian-backport, here), a Go program's release
-# (SOURCE=go-release, build-source-go.sh), or a Go program's upstream tag
-# (SOURCE=go-upstream, build-source-go-upstream.sh).
+# (SOURCE=go-release, build-source-go.sh), a Go program's upstream tag
+# (SOURCE=go-upstream, build-source-go-upstream.sh), or a Rust program's
+# crates.io release (SOURCE=crates-io, build-source-crates-io.sh).
 #
 # Usage: build-source.sh PACKAGE SERIES OUTDIR
 #
@@ -25,7 +26,6 @@ package=${1:?$usage}
 series=${2:?$usage}
 outdir=$(abs_dir "${3:?$usage}" --create)
 cd "$(dirname "$0")/.."
-repo_root=$PWD
 
 manifest_load "packages/$package.env"
 manifest_targets "$series"
@@ -34,6 +34,9 @@ if [[ $MANIFEST_SOURCE == go-release ]]; then
 fi
 if [[ $MANIFEST_SOURCE == go-upstream ]]; then
 	exec scripts/build-source-go-upstream.sh "$package" "$series" "$outdir"
+fi
+if [[ $MANIFEST_SOURCE == crates-io ]]; then
+	exec scripts/build-source-crates-io.sh "$package" "$series" "$outdir"
 fi
 require_series_container "$series"
 changelog_identity
@@ -98,14 +101,7 @@ bpwork=$work
 message=No-change
 if ((MANIFEST_RUST_VENDOR)); then
 	bpwork=$work/vendored
-	if ! "$repo_root/scripts/rust-vendor.sh" "$package" "$dsc" "$bpwork" "$series"; then
-		# The vendor tarball, if vendoring got that far, is what a notice
-		# review needs; build.yml uploads OUTDIR even when this fails.
-		for f in "$bpwork"/*.orig-rust-vendor.tar.xz; do
-			[[ -f $f ]] && cp -- "$f" "$outdir/" && log "kept $(basename "$f") in $outdir"
-		done
-		die "vendoring $src failed"
-	fi
+	rust_vendor "$package" "$dsc" "$bpwork" "$outdir" "$series"
 	dsc=$bpwork/$(basename "$dsc")
 	message=Vendored-crate
 fi

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Turn a Debian Rust source package into one that builds from vendored crates
-# (manifests with RUST_VENDOR=1; see README "Rust packages").
+# Turn a Debian Rust source package (manifests with RUST_VENDOR=1), or the
+# source package build-source-crates-io.sh makes from a crate
+# (SOURCE=crates-io), into one that builds from vendored crates; see README
+# "Rust packages".
 #
 # Usage: rust-vendor.sh PACKAGE DSC OUTDIR [SERIES]
 #
@@ -8,7 +10,7 @@
 # has fetched and verified DSC. Writes a source package with DSC's file name
 # and version to OUTDIR: Debian's orig tarball, an orig-rust-vendor component
 # with the crates pinned by upstream's Cargo.lock (only those for Linux have
-# code), and Debian's packaging changed to build from them (with RUST_TOOLCHAIN's
+# code), and the packaging changed to build from them (with RUST_TOOLCHAIN's
 # rustc, if set).
 #
 # Environment: LP_USER, if set, lets it reuse a vendor tarball the package's
@@ -29,7 +31,7 @@ helper="$PWD/scripts/lib/rust_vendor.py"
 std_license_mk="$PWD/packaging/rust/rust-std-license.mk"
 
 manifest_load "packages/$package.env"
-((MANIFEST_RUST_VENDOR)) || die "$package does not set RUST_VENDOR=1"
+((MANIFEST_RUST_VENDOR)) || die "$package does not set RUST_VENDOR=1 or SOURCE=crates-io"
 series=${series:-${MANIFEST_SERIES[0]}}
 manifest_targets "$series"
 toolchain=$MANIFEST_RUST_TOOLCHAIN
@@ -142,7 +144,10 @@ else
 		cd "$tree"
 		vendored=$(CARGO_VENDOR_DIR=rust-vendor /usr/share/cargo/bin/dh-cargo-vendored-sources --output-expected)
 		[[ -n $vendored ]] || die "no vendored crate has code; vendoring failed"
-		python3 -I "$helper" rewrite-control debian/control "$toolchain" "$vendored" "$MANIFEST_RUST_VENDOR_BUILD_DEPENDS"
+		# This repository's own packaging names no archive crates to drop.
+		control_command=rewrite-control
+		[[ $MANIFEST_SOURCE != crates-io ]] || control_command=rewrite-own-control
+		python3 -I "$helper" "$control_command" debian/control "$toolchain" "$vendored" "$MANIFEST_RUST_VENDOR_BUILD_DEPENDS"
 		python3 -I "$helper" rewrite-rules debian/rules "$toolchain"
 	)
 fi

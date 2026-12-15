@@ -6,6 +6,10 @@
 # the Renovate comment and the lines after it in the shape Renovate's regex
 # managers expect.
 
+# scripts/, absolute: callers may cd before running a script from it.
+SCRIPTS_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+readonly SCRIPTS_DIR
+
 log() { printf '%s\n' "$*" >&2; }
 die() {
 	printf 'error: %s\n' "$*" >&2
@@ -30,11 +34,15 @@ readonly SHA256_RE='^[0-9a-f]{64}$'
 # golang-1.26-go installs into /usr/lib/go-1.26/bin.
 readonly GIT_COMMIT_RE='^[0-9a-f]{40}$'
 readonly GO_TOOLCHAIN_RE='^1\.[1-9][0-9]*$'
+# A crates.io crate name and a crate version (semver, as cargo requires).
+readonly CRATE_NAME_RE='^[A-Za-z][A-Za-z0-9_-]{0,63}$'
+readonly CRATE_VERSION_RE='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$'
 
 # The PPAs a manifest's PPA= can name, all owned by LP_USER.
-#   backports: newer versions of programs Ubuntu ships: Debian packages
-#              backported to Ubuntu series, and a few programs built from
-#              their upstream releases (SOURCE=go-upstream).
+#   backports: other people's software, newer than Ubuntu ships it or not in
+#              Ubuntu at all: Debian packages backported to Ubuntu series,
+#              and programs built from their upstream releases
+#              (SOURCE=go-upstream or crates-io).
 #   ppa:       software sosheskaz writes, built from its releases.
 readonly PPAS='backports ppa'
 
@@ -58,7 +66,7 @@ ppa_dependencies() {
 # MANIFEST_SOURCE_PACKAGE, MANIFEST_DEP_NAME (what Renovate tracks) and
 # MANIFEST_UPSTREAM_VERSION;
 # for SOURCE=debian-backport also MANIFEST_SUITE, MANIFEST_DEBIAN_VERSION,
-# MANIFEST_DEBIAN_SNAPSHOT, MANIFEST_RUST_VENDOR (0 or 1; 0 for every other SOURCE) and
+# MANIFEST_DEBIAN_SNAPSHOT, MANIFEST_RUST_VENDOR (0 or 1; 0 for go-release and go-upstream) and
 # MANIFEST_RUST_TOOLCHAIN (empty for the series' default rustc),
 # MANIFEST_RUST_VENDOR_BUILD_DEPENDS (space-separated package names, usually
 # empty) and MANIFEST_PPA_SUFFIX;
@@ -66,10 +74,19 @@ ppa_dependencies() {
 # (the tag without its v), MANIFEST_SOURCE_SHA256 and MANIFEST_REVISION;
 # for SOURCE=go-upstream the same, but MANIFEST_UPSTREAM_COMMIT (the commit
 # the tag points to) and MANIFEST_GO_TOOLCHAIN (e.g. 1.26) instead of
-# MANIFEST_SOURCE_SHA256.
+# MANIFEST_SOURCE_SHA256;
+# for SOURCE=crates-io MANIFEST_DEP_NAME is the crate, MANIFEST_RELEASE_VERSION
+# its CRATE_VERSION, MANIFEST_REVISION as above, MANIFEST_RUST_VENDOR 1 and
+# MANIFEST_RUST_TOOLCHAIN as for debian-backport.
 # Exits non-zero with a message on any malformed input.
+rust_toolchain_check() {
+	[[ $MANIFEST_RUST_TOOLCHAIN =~ $RUST_TOOLCHAIN_RE ]] ||
+		die "$1: invalid RUST_TOOLCHAIN '$MANIFEST_RUST_TOOLCHAIN' (expected e.g. 1.97, for rustc-1.97)"
+}
+
 manifest_load() {
 	local path=$1 line key value series series_raw='' datasource='' revision='' ppa_revision=''
+	local rust_vendor='' crate_version=''
 	local expect='' expect_after=''
 	[[ -f $path ]] || die "$path: manifest not found"
 
@@ -99,6 +116,11 @@ manifest_load() {
 			expect=UPSTREAM_TAG expect_after="the '# renovate:' comment"
 			continue
 		fi
+		if [[ $line =~ ^#[[:space:]]*renovate:[[:space:]]*datasource=crate[[:space:]]+depName=([^[:space:]]+)[[:space:]]*$ ]]; then
+			datasource=crate MANIFEST_DEP_NAME=${BASH_REMATCH[1]}
+			expect=CRATE_VERSION expect_after="the '# renovate:' comment"
+			continue
+		fi
 		if [[ -n $expect && ! $line =~ ^$expect= ]]; then
 			die "$path: $expect= must be the line right after $expect_after (Renovate's matcher requires it)"
 		fi
@@ -117,7 +139,7 @@ manifest_load() {
 		key=${BASH_REMATCH[1]} value=${BASH_REMATCH[2]}
 		# Values Renovate reads stay unquoted: its \S+ would capture quotes.
 		case $key in
-		DEBIAN_VERSION | UPSTREAM_TAG | SOURCE_SHA256 | UPSTREAM_COMMIT) ;;
+		DEBIAN_VERSION | UPSTREAM_TAG | SOURCE_SHA256 | UPSTREAM_COMMIT | CRATE_VERSION) ;;
 		*) if [[ $value =~ ^\"(.*)\"$ ]]; then value=${BASH_REMATCH[1]}; fi ;;
 		esac
 		case $key in
@@ -131,6 +153,7 @@ manifest_load() {
 		SOURCE_SHA256) MANIFEST_SOURCE_SHA256=$value ;;
 		UPSTREAM_COMMIT) MANIFEST_UPSTREAM_COMMIT=$value ;;
 		GO_TOOLCHAIN) MANIFEST_GO_TOOLCHAIN=$value ;;
+		CRATE_VERSION) crate_version=$value ;;
 		SOURCE) MANIFEST_SOURCE=$value ;;
 		PPA) MANIFEST_PPA=$value ;;
 		SERIES) series_raw=$value ;;
@@ -139,7 +162,7 @@ manifest_load() {
 		PPA_REVISION)
 			[[ $value =~ ^[1-9][0-9]*$ ]] || die "$path: PPA_REVISION must be a positive integer without leading zeroes"
 			ppa_revision=$value ;;
-		RUST_VENDOR) MANIFEST_RUST_VENDOR=$value ;;
+		RUST_VENDOR) rust_vendor=$value ;;
 		RUST_TOOLCHAIN) MANIFEST_RUST_TOOLCHAIN=$value ;;
 		RUST_VENDOR_BUILD_DEPENDS) MANIFEST_RUST_VENDOR_BUILD_DEPENDS=$value ;;
 		*) die "$path: unknown key $key" ;;
@@ -155,14 +178,15 @@ manifest_load() {
 		[[ $MANIFEST_DEBIAN_VERSION =~ $DEBIAN_VERSION_RE ]] || die "$path: invalid DEBIAN_VERSION '$MANIFEST_DEBIAN_VERSION'"
 		[[ -z $MANIFEST_DEBIAN_SNAPSHOT || $MANIFEST_DEBIAN_SNAPSHOT =~ ^[0-9]{8}T[0-9]{6}Z$ ]] ||
 			die "$path: DEBIAN_SNAPSHOT must be a UTC timestamp (YYYYMMDDTHHMMSSZ)"
-		[[ -z $MANIFEST_UPSTREAM_TAG$MANIFEST_SOURCE_SHA256$revision ]] ||
-			die "$path: UPSTREAM_TAG, SOURCE_SHA256 and REVISION are for SOURCE=go-release or go-upstream"
+		[[ -z $MANIFEST_UPSTREAM_TAG$MANIFEST_SOURCE_SHA256 ]] ||
+			die "$path: UPSTREAM_TAG and SOURCE_SHA256 are for SOURCE=go-release or go-upstream"
+		[[ -z $revision ]] || die "$path: REVISION is not for SOURCE=debian-backport; PPA_REVISION republishes one"
 		: "${MANIFEST_SOURCE_PACKAGE:=$MANIFEST_DEP_NAME}"
 		[[ $MANIFEST_SOURCE_PACKAGE =~ $PACKAGE_NAME_RE ]] || die "$path: invalid SOURCE_PACKAGE '$MANIFEST_SOURCE_PACKAGE'"
+		MANIFEST_RUST_VENDOR=${rust_vendor:-0}
 		[[ $MANIFEST_RUST_VENDOR == [01] ]] || die "$path: RUST_VENDOR must be 0 or 1, not '$MANIFEST_RUST_VENDOR'"
 		if [[ -n $MANIFEST_RUST_TOOLCHAIN ]]; then
-			[[ $MANIFEST_RUST_TOOLCHAIN =~ $RUST_TOOLCHAIN_RE ]] ||
-				die "$path: invalid RUST_TOOLCHAIN '$MANIFEST_RUST_TOOLCHAIN' (expected e.g. 1.97, for rustc-1.97)"
+			rust_toolchain_check "$path"
 			# Archive crates are built for the series' default rustc; only a
 			# vendored build can use a different one.
 			((MANIFEST_RUST_VENDOR)) || die "$path: RUST_TOOLCHAIN requires RUST_VENDOR=1"
@@ -176,8 +200,9 @@ manifest_load() {
 		[[ $MANIFEST_DEP_NAME =~ $GITHUB_REPO_RE ]] || die "$path: invalid depName '$MANIFEST_DEP_NAME' (expected <owner>/<repo>)"
 		[[ $MANIFEST_UPSTREAM_TAG =~ $RELEASE_TAG_RE ]] || die "$path: invalid UPSTREAM_TAG '$MANIFEST_UPSTREAM_TAG'"
 		[[ $MANIFEST_SOURCE_SHA256 =~ $SHA256_RE ]] || die "$path: invalid SOURCE_SHA256 '$MANIFEST_SOURCE_SHA256'"
-		[[ -z $MANIFEST_DEBIAN_VERSION$MANIFEST_SOURCE_PACKAGE$MANIFEST_RUST_TOOLCHAIN && $MANIFEST_RUST_VENDOR == 0 ]] ||
-			die "$path: DEBIAN_VERSION, SOURCE_PACKAGE, RUST_VENDOR and RUST_TOOLCHAIN are for SOURCE=debian-backport"
+		[[ -z $MANIFEST_DEBIAN_VERSION$MANIFEST_SOURCE_PACKAGE$rust_vendor ]] ||
+			die "$path: DEBIAN_VERSION, SOURCE_PACKAGE and RUST_VENDOR are for SOURCE=debian-backport"
+		[[ -z $MANIFEST_RUST_TOOLCHAIN ]] || die "$path: RUST_TOOLCHAIN is for SOURCE=debian-backport or crates-io"
 		[[ -z $ppa_revision$MANIFEST_DEBIAN_SNAPSHOT ]] ||
 			die "$path: PPA_REVISION and DEBIAN_SNAPSHOT are for SOURCE=debian-backport"
 		MANIFEST_REVISION=${revision:-1}
@@ -197,8 +222,9 @@ manifest_load() {
 		[[ $MANIFEST_GO_TOOLCHAIN =~ $GO_TOOLCHAIN_RE ]] ||
 			die "$path: invalid GO_TOOLCHAIN '$MANIFEST_GO_TOOLCHAIN' (expected e.g. 1.26, for golang-1.26-go)"
 		[[ -z $MANIFEST_SOURCE_SHA256 ]] || die "$path: SOURCE_SHA256 is for SOURCE=go-release"
-		[[ -z $MANIFEST_DEBIAN_VERSION$MANIFEST_SOURCE_PACKAGE$MANIFEST_RUST_TOOLCHAIN && $MANIFEST_RUST_VENDOR == 0 ]] ||
-			die "$path: DEBIAN_VERSION, SOURCE_PACKAGE, RUST_VENDOR and RUST_TOOLCHAIN are for SOURCE=debian-backport"
+		[[ -z $MANIFEST_DEBIAN_VERSION$MANIFEST_SOURCE_PACKAGE$rust_vendor ]] ||
+			die "$path: DEBIAN_VERSION, SOURCE_PACKAGE and RUST_VENDOR are for SOURCE=debian-backport"
+		[[ -z $MANIFEST_RUST_TOOLCHAIN ]] || die "$path: RUST_TOOLCHAIN is for SOURCE=debian-backport or crates-io"
 		[[ -z $ppa_revision$MANIFEST_DEBIAN_SNAPSHOT ]] ||
 			die "$path: PPA_REVISION and DEBIAN_SNAPSHOT are for SOURCE=debian-backport"
 		MANIFEST_REVISION=${revision:-1}
@@ -207,7 +233,26 @@ manifest_load() {
 		MANIFEST_RELEASE_VERSION=${MANIFEST_UPSTREAM_TAG#v}
 		MANIFEST_UPSTREAM_VERSION=${MANIFEST_RELEASE_VERSION//-/\~}
 		;;
-	*) die "$path: unsupported SOURCE '$MANIFEST_SOURCE' (supported: debian-backport, go-release, go-upstream)" ;;
+	crates-io)
+		[[ $datasource == crate ]] || die "$path: missing '# renovate: datasource=crate depName=<crate>' comment"
+		[[ $MANIFEST_DEP_NAME =~ $CRATE_NAME_RE ]] || die "$path: invalid depName '$MANIFEST_DEP_NAME' (expected a crates.io crate name)"
+		[[ $crate_version =~ $CRATE_VERSION_RE ]] || die "$path: invalid CRATE_VERSION '$crate_version'"
+		[[ -z $MANIFEST_DEBIAN_VERSION$MANIFEST_SOURCE_PACKAGE ]] ||
+			die "$path: DEBIAN_VERSION and SOURCE_PACKAGE are for SOURCE=debian-backport"
+		[[ -z $rust_vendor ]] || die "$path: RUST_VENDOR is for SOURCE=debian-backport; SOURCE=crates-io always vendors"
+		[[ -z $ppa_revision$MANIFEST_DEBIAN_SNAPSHOT ]] ||
+			die "$path: PPA_REVISION and DEBIAN_SNAPSHOT are for SOURCE=debian-backport"
+		[[ -z $MANIFEST_UPSTREAM_TAG$MANIFEST_SOURCE_SHA256 ]] ||
+			die "$path: UPSTREAM_TAG and SOURCE_SHA256 are for SOURCE=go-release or go-upstream"
+		[[ -z $MANIFEST_RUST_TOOLCHAIN ]] || rust_toolchain_check "$path"
+		MANIFEST_REVISION=${revision:-1}
+		[[ $MANIFEST_REVISION =~ ^[1-9][0-9]*$ ]] || die "$path: invalid REVISION '$MANIFEST_REVISION'"
+		MANIFEST_SOURCE_PACKAGE=$MANIFEST_PACKAGE
+		MANIFEST_RUST_VENDOR=1
+		MANIFEST_RELEASE_VERSION=$crate_version
+		MANIFEST_UPSTREAM_VERSION=${crate_version//-/\~}
+		;;
+	*) die "$path: unsupported SOURCE '$MANIFEST_SOURCE' (supported: debian-backport, go-release, go-upstream, crates-io)" ;;
 	esac
 	[[ $MANIFEST_SOURCE == go-upstream || -z $MANIFEST_UPSTREAM_COMMIT$MANIFEST_GO_TOOLCHAIN ]] ||
 		die "$path: UPSTREAM_COMMIT and GO_TOOLCHAIN are for SOURCE=go-upstream"
@@ -219,6 +264,7 @@ manifest_load() {
 			[[ $value =~ $PACKAGE_NAME_RE ]] || die "$path: invalid package name '$value' in RUST_VENDOR_BUILD_DEPENDS"
 		done
 	fi
+	[[ $MANIFEST_SOURCE == crates-io || -z $crate_version ]] || die "$path: CRATE_VERSION is for SOURCE=crates-io"
 
 	[[ -n $MANIFEST_PPA && " $PPAS " == *" $MANIFEST_PPA "* ]] ||
 		die "$path: PPA must name one of this repository's PPAs ($PPAS), got '$MANIFEST_PPA'"
@@ -247,10 +293,23 @@ upstream_version() {
 	printf '%s\n' "$v"
 }
 
+# rust_vendor PACKAGE DSC WORKDIR OUTDIR SERIES: scripts/rust-vendor.sh PACKAGE
+# DSC WORKDIR SERIES. If it fails once the crates are vendored, the vendor tarball it
+# left in WORKDIR is what a notice review needs (README "Rust packages"), so
+# it is kept in OUTDIR, which build.yml uploads even after a failure.
+rust_vendor() {
+	local package=$1 dsc=$2 workdir=$3 outdir=$4 series=$5 f
+	"$SCRIPTS_DIR/rust-vendor.sh" "$package" "$dsc" "$workdir" "$series" && return 0
+	for f in "$workdir"/*.orig-rust-vendor.tar.xz; do
+		[[ -f $f ]] && cp -- "$f" "$outdir/" && log "kept $(basename "$f") in $outdir"
+	done
+	die "vendoring $(basename "$dsc") failed"
+}
+
 # manifest_version SERIES_VERSION -> the loaded manifest's package version on
 # the series with that version (26.04):
 #   debian-backport: matches backportpackage, e.g. 3.5.3-1~bpo26.04.1~ppa1
-#   go-release, go-upstream: e.g. 0.5.1-0ppa1~ubuntu26.04.1, as ppa:git-core/ppa
+#   go-release, go-upstream, crates-io: e.g. 0.5.1-0ppa1~ubuntu26.04.1, as ppa:git-core/ppa
 #     versions git. The -0 revision says the packaging is not Debian's, so
 #     any package Debian or Ubuntu ships (-1) sorts above it. Launchpad
 #     accepts a version once per PPA across all series, hence the series
@@ -268,7 +327,7 @@ manifest_version() {
 	[[ $1 =~ ^[0-9]+\.[0-9]+$ ]] || die "invalid Ubuntu series version '$1'"
 	case $MANIFEST_SOURCE in
 	debian-backport) printf '%s~bpo%s.1%s\n' "$MANIFEST_DEBIAN_VERSION" "$1" "$MANIFEST_PPA_SUFFIX" ;;
-	go-release | go-upstream) printf '%s-0ppa%s~ubuntu%s.1\n' "$MANIFEST_UPSTREAM_VERSION" "$MANIFEST_REVISION" "$1" ;;
+	go-release | go-upstream | crates-io) printf '%s-0ppa%s~ubuntu%s.1\n' "$MANIFEST_UPSTREAM_VERSION" "$MANIFEST_REVISION" "$1" ;;
 	*) die "manifest_version: no manifest loaded" ;;
 	esac
 }

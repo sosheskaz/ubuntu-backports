@@ -20,6 +20,9 @@ Usage: rust_vendor.py COMMAND ARGS...  (run with python3 -I)
       Replace the archive crate build dependencies with vendored ones, and
       add BUILD_DEPENDS (space-separated package names): the system
       libraries that vendored -sys crates link.
+  rewrite-own-control CONTROL TOOLCHAIN VENDORED_SOURCES [BUILD_DEPENDS]
+      The same for this repository's own packaging (SOURCE=crates-io), which
+      names no archive crates.
   rewrite-control-trixie CONTROL VENDOR_DIR MSRV
       Use vendored crates and the Trixie backports toolchain.
   rewrite-rules RULES TOOLCHAIN
@@ -341,9 +344,19 @@ PACKAGE_NAME_RE = re.compile(r"[a-z0-9][a-z0-9+.-]+")
 
 
 def rewrite_control(
-    control_path, toolchain, vendored_sources, build_depends="", *, trixie_msrv=""
+    control_path,
+    toolchain,
+    vendored_sources,
+    build_depends="",
+    *,
+    archive_crates=True,
+    trixie_msrv="",
 ):
-    """Edit the source paragraph only; binary paragraphs stay as Debian wrote them."""
+    """Edit the source paragraph only; binary paragraphs stay as Debian wrote them.
+
+    archive_crates=False is for packaging written for a vendored build: it must
+    have no archive crates to drop.
+    """
     extra = build_depends.split()
     for name in extra:
         if not PACKAGE_NAME_RE.fullmatch(name):
@@ -446,9 +459,13 @@ def rewrite_control(
                 kept.append("rust-src")
             kept += added
         field[1] = format_relations(kept)
-    if not removed:
+    if archive_crates and not removed:
         die(
             f"{control_path}: no librust-*-dev build dependencies found; is this a debcargo package?"
+        )
+    if not archive_crates and removed:
+        die(
+            f"{control_path}: names archive crates ({', '.join(removed)}), which a vendored build does not use"
         )
     # A field left with no relations is not valid; drop it.
     fields = [f for f in fields if f[1] is None or f[1].strip()]
@@ -456,7 +473,11 @@ def rewrite_control(
 
     out = "\n".join(f[0] if f[1] is None else f"{f[0]}:{f[1]}" for f in fields)
     Path(control_path).write_text(out + sep + rest, encoding="utf-8")
-    print(f"dropped {len(removed)} archive crate build dependencies", file=sys.stderr)
+    if archive_crates:
+        print(
+            f"dropped {len(removed)} archive crate build dependencies",
+            file=sys.stderr,
+        )
     if added:
         print(f"added for vendored -sys crates: {', '.join(added)}", file=sys.stderr)
     if relaxed:
@@ -572,6 +593,12 @@ COMMANDS = {
     "msrv": (msrv, 2),
     "rewrite-control": (rewrite_control, (3, 4)),
     "rewrite-control-trixie": (rewrite_control_trixie, 3),
+    "rewrite-own-control": (
+        lambda control, toolchain, vendored, build_depends="": rewrite_control(
+            control, toolchain, vendored, build_depends, archive_crates=False
+        ),
+        (3, 4),
+    ),
     "rewrite-rules": (rewrite_rules, 2),
     "add-std-license": (add_std_license, 1),
 }
