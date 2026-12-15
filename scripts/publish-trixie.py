@@ -15,8 +15,10 @@ ARCHES = ("amd64", "arm64")
 DIGEST = re.compile(r"[a-f0-9]{64}")
 PACKAGE = re.compile(r"[a-z0-9][a-z0-9+.-]+")
 POOL_PATH = re.compile(r"pool/main/(?:[a-z0-9+._~%-]+/)+[a-z0-9A-Z+._~%-]+")
-HASH_PATH = re.compile(
-    rf"dists/{SUITE}/main/(binary-(amd64|arm64|all)|source)/by-hash/(MD5Sum|SHA1|SHA256|SHA512)/[a-f0-9]{{32,128}}"
+HASH_DIRECTORY = rf"dists/{SUITE}/main/(binary-(amd64|arm64|all)|source)/by-hash/(MD5Sum|SHA1|SHA256|SHA512)"
+HASH_PATH = re.compile(rf"{HASH_DIRECTORY}/[a-f0-9]{{32,128}}")
+HASH_ALIAS = re.compile(
+    rf"{HASH_DIRECTORY}/(?:(?:Packages|Sources)(?:\.gz|\.bz2)?|Release)"
 )
 
 
@@ -100,6 +102,43 @@ def read_state(work, site, signer, bootstrap):
     if any(history.get(path) != entry for path, entry in previous["files"].items()):
         raise ValueError("active files disagree with published pool history")
     return previous
+
+
+def stage_live_indexes(work, output, site, signer):
+    # The verified catalog binds this exact InRelease. Fetch the indexes it
+    # names by hash so a no-op still verifies the currently published assets.
+    live_release = work / "InRelease"
+    release = work / "Release"
+    run(
+        "gpg",
+        "--batch",
+        "--assert-signer",
+        signer,
+        "--output",
+        str(release),
+        "--decrypt",
+        str(live_release),
+    )
+    hashes = re.search(
+        r"^SHA256:\n((?:[ \t]+[^\n]+\n)+)", release.read_text(), re.MULTILINE
+    )
+    if not hashes:
+        raise ValueError("live Release has no SHA256 index digests")
+    digests = {}
+    for line in hashes[1].splitlines():
+        digest, _, relative = line.split()
+        digests[relative] = digest
+    dist = f"dists/{SUITE}"
+    for relative in ("main/binary-amd64/Packages", "main/source/Sources"):
+        digest = digests.get(relative, "")
+        if not DIGEST.fullmatch(digest):
+            raise ValueError(f"live Release has no SHA256 digest for {relative}")
+        index = Path(relative)
+        target = output / "apt" / dist / index
+        fetch(f"{site}/{dist}/{index.parent}/by-hash/SHA256/{digest}", target)
+        if sha256(target) != digest:
+            raise ValueError(f"published index checksum mismatch: {relative}")
+    shutil.copyfile(live_release, output / "apt" / dist / "InRelease")
 
 
 def field(path, name):
@@ -231,6 +270,10 @@ def build_archive(work, import_dir, output):
 
 def recover_previous_indexes(prior_paths, output, work, site):
     for relative, digest in prior_paths.items():
+        # Aptly keeps these aliases for its own cleanup logic. Legacy signed
+        # catalogs can list them, but clients only request the digest paths.
+        if HASH_ALIAS.fullmatch(relative):
+            continue
         check_path(HASH_PATH, relative)
         dest = output / "apt" / relative
         if dest.exists():
@@ -345,17 +388,22 @@ def main():
     run("gpg", "--batch", "--list-secret-keys", key, capture=True)
     previous = read_state(work, site, key, os.getenv("APT_BOOTSTRAP") == "true")
     packages = packages_for_publish(inputs, expected, previous, imports)
-    if "release_sha256" in previous and packages == previous["packages"]:
+    publisher_digest = sha256(Path(__file__))
+    if (
+        previous.get("publisher_sha256") == publisher_digest
+        and packages == previous["packages"]
+    ):
         print("The signed live archive already contains the desired package set.")
+        stage_live_indexes(work, output, site, key)
         return
     recover_packages(previous, packages, imports, repo)
     build_archive(work, imports, output)
 
-    by_hash = {
-        path.relative_to(output / "apt").as_posix(): sha256(path)
-        for path in sorted((output / "apt/dists").rglob("by-hash/*/*"))
-        if path.is_file()
-    }
+    by_hash = {}
+    for path in sorted((output / "apt/dists").rglob("by-hash/*/*")):
+        relative = path.relative_to(output / "apt").as_posix()
+        if path.is_file() and HASH_PATH.fullmatch(relative):
+            by_hash[relative] = sha256(path)
     if not by_hash:
         raise ValueError("aptly did not generate by-hash indexes")
     recover_previous_indexes(previous["by_hash"], output, work, site)
@@ -381,6 +429,7 @@ def main():
                 "pool_history": previous["pool_history"] | files,
                 "by_hash": by_hash,
                 "release_sha256": sha256(dist / "InRelease"),
+                "publisher_sha256": publisher_digest,
             },
             sort_keys=True,
         )

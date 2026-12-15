@@ -13,6 +13,7 @@ publisher = runpy.run_path("scripts/publish-trixie.py")
 release_files = publisher["release_files"]
 write_redirects = publisher["write_redirects"]
 read_state = publisher["read_state"]
+recover_previous_indexes = publisher["recover_previous_indexes"]
 sha256 = publisher["sha256"]
 
 with tempfile.TemporaryDirectory() as directory:
@@ -105,6 +106,68 @@ with tempfile.TemporaryDirectory() as directory:
     else:
         raise AssertionError("a different file must not replace already-published bytes")
     assert calls == ["create", "upload", "edit", "view"]
+
+    index = work / "previous-index"
+    index.write_bytes(b"cached index payload")
+    index_digest = sha256(index)
+    prefix = "dists/sosheskaz-trixie/main/binary-amd64/by-hash/SHA256/"
+    downloads = []
+
+    def download_index(url, destination):
+        downloads.append(url)
+        destination.write_bytes(index.read_bytes())
+
+    with patch.dict(recover_previous_indexes.__globals__, fetch=download_index):
+        recover_previous_indexes(
+            {prefix + "Packages.gz": index_digest, prefix + index_digest: index_digest},
+            output,
+            work,
+            "https://example.invalid/apt",
+        )
+    assert downloads == ["https://example.invalid/apt/" + prefix + index_digest]
+    assert (output / "apt" / (prefix + index_digest)).read_bytes() == index.read_bytes()
+
+    stage_live_indexes = publisher["stage_live_indexes"]
+    noop = work / "noop"
+    noop.mkdir()
+    (noop / "InRelease").write_bytes(b"previous signed release")
+    source_index = work / "source-index"
+    source_index.write_bytes(b"source index payload")
+    source_digest = sha256(source_index)
+    paths = {
+        f"main/binary-amd64/by-hash/SHA256/{index_digest}": index,
+        f"main/source/by-hash/SHA256/{source_digest}": source_index,
+    }
+
+    def verify_release(*args):
+        assert args[args.index("--assert-signer") + 1] == "signer"
+        Path(args[args.index("--output") + 1]).write_text(
+            "SHA256:\n"
+            f" {index_digest} {index.stat().st_size} main/binary-amd64/Packages\n"
+            f" {source_digest} {source_index.stat().st_size} main/source/Sources\n"
+        )
+
+    def download_verified_index(url, destination):
+        path = url.removeprefix("https://example.invalid/apt/dists/sosheskaz-trixie/")
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(paths[path].read_bytes())
+
+    staged = work / "noop-site"
+    with patch.dict(
+        stage_live_indexes.__globals__, run=verify_release, fetch=download_verified_index
+    ):
+        stage_live_indexes(noop, staged, "https://example.invalid/apt", "signer")
+        dist = staged / "apt/dists/sosheskaz-trixie"
+        assert (dist / "InRelease").read_bytes() == (noop / "InRelease").read_bytes()
+        assert (dist / "main/binary-amd64/Packages").read_bytes() == index.read_bytes()
+        assert (dist / "main/source/Sources").read_bytes() == source_index.read_bytes()
+        source_index.write_bytes(b"unexpected source index")
+        try:
+            stage_live_indexes(noop, staged, "https://example.invalid/apt", "signer")
+        except ValueError as error:
+            assert "published index checksum mismatch" in str(error), str(error)
+        else:
+            raise AssertionError("no-op verification must reject different index bytes")
 
 print("ok   reuse, upload, and retain immutable Trixie release assets")
 PY

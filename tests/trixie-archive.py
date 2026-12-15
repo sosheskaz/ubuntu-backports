@@ -154,6 +154,13 @@ def main(work):
                 shutil.rmtree(site)
             stage.rename(site)
             run("apt-get", "update", "--error-on=any")
+            (accepted_release,) = (work / "state/lists").glob(
+                f"*_dists_{SUITE}_InRelease"
+            )
+            assert (
+                accepted_release.read_bytes()
+                == (site / "apt/dists" / SUITE / "InRelease").read_bytes()
+            )
             downloads = work / "downloads"
             if version == "1":
                 run("apt-get", "download", "trixie-fixture", cwd=downloads)

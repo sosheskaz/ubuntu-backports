@@ -89,7 +89,7 @@ jobs:
           unset APT_SIGNING_KEY
           python3 scripts/publish-trixie.py \
             "$RUNNER_TEMP/trixie-artifacts" "$RUNNER_TEMP/trixie-site" "$RUNNER_TEMP/trixie-packages.json"
-          if [[ -f $RUNNER_TEMP/trixie-site/apt/dists/sosheskaz-trixie/InRelease ]]; then
+          if [[ -f $RUNNER_TEMP/trixie-site/apt/catalog.asc ]]; then
             echo "changed=true" >>"$GITHUB_OUTPUT"
           fi
 
@@ -104,7 +104,6 @@ jobs:
             --project-name "$CLOUDFLARE_PAGES_PROJECT" --branch main
 
       - name: Install, upgrade, and download sources from the live archive
-        if: steps.stage.outputs.changed == 'true'
         env:
           APT_SITE_URL: ${{ vars.APT_SITE_URL }}
           APT_SIGNING_FINGERPRINT: ${{ vars.APT_SIGNING_FINGERPRINT }}
