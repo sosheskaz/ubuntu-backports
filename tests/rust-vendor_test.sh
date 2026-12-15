@@ -103,7 +103,7 @@ export CARGO_NET_OFFLINE = true
 # Keep dh_clean out of the crates: their checksums cover Cargo.toml.orig.
 export DH_ALWAYS_EXCLUDE = rust-vendor/
 export UBUNTU_ENABLE_CARGO_AUDITABLE = 1
-# Each binary package ships the Rust standard library's licence.
+# Each binary package ships the Rust standard library's notices.
 include debian/rust-std-license.mk
 # Compile with rustc-1.97: dh-cargo's cargo runs the first rustc on PATH.
 export PATH := /usr/lib/rust-1.97/bin:$(PATH)
@@ -498,6 +498,8 @@ test_trixie_uses_backports_compiler_and_auditable_vendored_crates() {
 	actual=$(cat control)
 	assert_contains 'rustc:native (>= 1.97)' "$actual"
 	assert_contains 'cargo:native (>= 1.97)' "$actual"
+	# Trixie's own rust-src is 1.85: rust-std-license.mk needs the backport's.
+	assert_contains 'rust-src (>= 1.97)' "$actual"
 	assert_contains 'cargo-auditable' "$actual"
 	assert_contains 'XS-Vendored-Sources-Rust: clap@4.6.7, serde@1.0.228' "$actual"
 	assert_contains "Static-Built-Using: \${cargo:Static-Built-Using}" "$actual"
@@ -568,7 +570,23 @@ test_only_debcargo_packages_are_rewritten() {
 	helper rewrite-rules rules 1.97
 }
 
-test_rusts_license_must_be_ubuntus_file_with_upstreams_notice() {
+test_trixie_rules_written_for_vendoring_ship_the_std_notices_too() {
+	new_scratch
+	mkdir debian
+	cp "$repo_root/packages/dust/debian/trixie.rules" debian/rules
+	cp "$repo_root/packaging/rust/rust-std-license.mk" debian/
+	helper add-std-license debian/rules
+	assert_eq "$(sed -n 1p "$repo_root/packages/dust/debian/trixie.rules")" "$(sed -n 1p debian/rules)"
+	assert_eq 'include debian/rust-std-license.mk' "$(sed -n 3p debian/rules)"
+	assert_eq "$(tail -n +2 "$repo_root/packages/dust/debian/trixie.rules")" "$(tail -n +4 debian/rules)"
+	# GNU Make finds the hook that dh runs after dh_installdocs.
+	assert_contains 'rust-std-license.mk: missing' "$(make -n -f debian/rules execute_after_dh_installdocs 2>&1)"
+	assert_fails 'already includes debian/rust-std-license.mk' helper add-std-license debian/rules
+	printf '#!/usr/bin/make -f\n%%:\n\tdh $@ --buildsystem=none\n  execute_after_dh_installdocs:\n\ttrue\n' >debian/rules
+	assert_fails 'already defines execute_after_dh_installdocs' helper add-std-license debian/rules
+}
+
+test_rusts_license_must_be_the_distributions_file_with_upstreams_notice() {
 	new_scratch
 	# What packaging/rust/rust-std-license.mk installs.
 	mkdir -p rust/upstream
@@ -595,7 +613,7 @@ test_rusts_license_must_be_ubuntus_file_with_upstreams_notice() {
 	assert_fails 'rust/copyright: lacks the MIT terms' std_license_check rust
 	# Vendored crates' notices name the Rust Project and carry MIT terms too.
 	cp "$repo_root/packages/dust.vendor-copyright" rust/copyright
-	assert_fails "rust/copyright: not Ubuntu's copyright file for Rust" std_license_check rust
+	assert_fails "rust/copyright: not the distribution's copyright file for Rust" std_license_check rust
 }
 
 # --- Fixtures ----------------------------------------------------------------

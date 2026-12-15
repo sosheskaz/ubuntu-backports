@@ -254,10 +254,13 @@ Every vendored package must pass these checks:
 - rustc links the Rust standard library into every executable, so each
   package with one also ships its notices in `/usr/share/doc/<package>/rust/`
   ([`packaging/rust/rust-std-license.mk`](packaging/rust/rust-std-license.mk)):
-  `copyright`, Ubuntu's file from the toolchain's `libstd-rust-<version>-dev`,
-  with the MIT terms and the crates linked into std; and upstream Rust's own
-  `COPYRIGHT`, with its notice, in `upstream/`, from the toolchain's
-  `rust-<version>-src`, which the vendoring adds to the build dependencies.
+  `copyright`, the distribution's file from the toolchain's std package
+  (`libstd-rust-<version>-dev` on Ubuntu, `libstd-rust-dev` on Debian), with
+  the MIT terms and the crates linked into std; and upstream Rust's own
+  `COPYRIGHT`, with its notice, in `upstream/`, from the toolchain's Rust
+  source package (`rust-<version>-src` or `rust-src`), which the vendoring adds
+  to the build dependencies. The build fails if either is missing, or if the
+  two packages come from different Rust releases.
 
 What this means for the people installing these packages:
 

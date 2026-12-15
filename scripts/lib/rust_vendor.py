@@ -24,7 +24,10 @@ Usage: rust_vendor.py COMMAND ARGS...  (run with python3 -I)
       Use vendored crates and the Trixie backports toolchain.
   rewrite-rules RULES TOOLCHAIN
       Point dh-cargo at rust-vendor/ and the chosen toolchain, and include
-      debian/rust-std-license.mk, which ships the Rust standard library's licence.
+      debian/rust-std-license.mk, which ships the Rust standard library's notices.
+  add-std-license RULES
+      Include debian/rust-std-license.mk in rules written for a vendored build
+      (a Trixie rules file).
 
 TOOLCHAIN is an Ubuntu versioned toolchain such as 1.97, or empty for the
 series' default rustc.
@@ -434,7 +437,13 @@ def rewrite_control(
                 kept += [f"rustc-{toolchain}:native", f"cargo-{toolchain}:native"]
             # rust-std-license.mk copies upstream Rust's notice from the source
             # of the toolchain that links std into each executable.
-            kept.append(f"rust-{toolchain}-src" if toolchain else "rust-src")
+            if toolchain:
+                kept.append(f"rust-{toolchain}-src")
+            elif trixie_msrv:
+                # Trixie has its own rust-src, older than the backport's rustc.
+                kept.append(f"rust-src (>= {trixie_msrv})")
+            else:
+                kept.append("rust-src")
             kept += added
         field[1] = format_relations(kept)
     if not removed:
@@ -479,6 +488,38 @@ STD_LICENSE_MK = "debian/rust-std-license.mk"
 STD_LICENSE_TARGET = "execute_after_dh_installdocs"
 
 
+def std_license_lines(rules_path, text):
+    if STD_LICENSE_MK in text:
+        die(f"{rules_path}: already includes {STD_LICENSE_MK}")
+    # A rule line: GNU Make allows leading spaces and several targets; a
+    # tab-led line is a recipe, and := or ::= assigns a variable.
+    other = r"[^\s:=#]+"
+    defines_target = re.compile(
+        rf"^ *(?:{other}[ \t]+)*{re.escape(STD_LICENSE_TARGET)}(?:[ \t]+{other})*[ \t]*::?(?!:?=)",
+        re.MULTILINE,
+    )
+    if defines_target.search(text):
+        die(
+            f"{rules_path}: already defines {STD_LICENSE_TARGET}; add {STD_LICENSE_MK}'s recipe to it by hand"
+        )
+    return [
+        "# Each binary package ships the Rust standard library's notices.",
+        f"include {STD_LICENSE_MK}",
+    ]
+
+
+def add_std_license(rules_path):
+    """For rules written for a vendored build, such as a Trixie rules file."""
+    text = Path(rules_path).read_text(encoding="utf-8")
+    head, _, body = text.partition("\n")
+    if not head.startswith("#!"):
+        die(f"{rules_path}: expected a #! line")
+    lines = std_license_lines(rules_path, text)
+    Path(rules_path).write_text(
+        head + "\n" + "\n".join(lines) + "\n" + body, encoding="utf-8"
+    )
+
+
 def rewrite_rules(rules_path, toolchain):
     text = Path(rules_path).read_text(encoding="utf-8")
     if not re.search(r"--buildsystem[= ]cargo\b", text):
@@ -490,17 +531,6 @@ def rewrite_rules(rules_path, toolchain):
     if "DH_ALWAYS_EXCLUDE" in text:
         die(
             f"{rules_path}: already sets DH_ALWAYS_EXCLUDE; merge rust-vendor/ into it by hand"
-        )
-    # A rule line: GNU Make allows leading spaces and several targets; a
-    # tab-led line is a recipe, and := or ::= assigns a variable.
-    other = r"[^\s:=#]+"
-    defines_target = re.compile(
-        rf"^ *(?:{other}[ \t]+)*{re.escape(STD_LICENSE_TARGET)}(?:[ \t]+{other})*[ \t]*::?(?!:?=)",
-        re.MULTILINE,
-    )
-    if defines_target.search(text):
-        die(
-            f"{rules_path}: already defines {STD_LICENSE_TARGET}; add {STD_LICENSE_MK}'s recipe to it by hand"
         )
     lines = [
         RULES_MARKER,
@@ -514,8 +544,7 @@ def rewrite_rules(rules_path, toolchain):
         "# Keep dh_clean out of the crates: their checksums cover Cargo.toml.orig.",
         f"export DH_ALWAYS_EXCLUDE = {VENDOR_DIR}/",
         "export UBUNTU_ENABLE_CARGO_AUDITABLE = 1",
-        "# Each binary package ships the Rust standard library's licence.",
-        f"include {STD_LICENSE_MK}",
+        *std_license_lines(rules_path, text),
     ]
     if toolchain:
         lines += [
@@ -544,6 +573,7 @@ COMMANDS = {
     "rewrite-control": (rewrite_control, (3, 4)),
     "rewrite-control-trixie": (rewrite_control_trixie, 3),
     "rewrite-rules": (rewrite_rules, 2),
+    "add-std-license": (add_std_license, 1),
 }
 
 

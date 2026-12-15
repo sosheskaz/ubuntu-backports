@@ -595,15 +595,15 @@ archive_file() {
 }
 
 # rust_std_license_check DIR: DIR, a binary package's usr/share/doc/<package>/rust,
-# holds what packaging/rust/rust-std-license.mk installs: Ubuntu's copyright
-# file for Rust, with the MIT terms, and upstream Rust's COPYRIGHT, with its
+# holds what packaging/rust/rust-std-license.mk installs: the distribution's
+# copyright file for Rust, with the MIT terms, and upstream Rust's COPYRIGHT, with its
 # notice, in upstream/ (dh_compress may gzip it). Vendored crates' notices
 # also name the Rust Project and carry MIT terms, so it checks for what only
 # these files contain.
 rust_std_license_check() {
 	local dir=$1 f=$1/upstream/COPYRIGHT text
 	grep -qx 'Upstream-Name: rust' "$dir/copyright" 2>/dev/null ||
-		die "$dir/copyright: not Ubuntu's copyright file for Rust"
+		die "$dir/copyright: not the distribution's copyright file for Rust"
 	if ! grep -qx 'License: MIT' "$dir/copyright" || ! grep -q 'Permission is hereby granted' "$dir/copyright"; then
 		die "$dir/copyright: lacks the MIT terms"
 	fi

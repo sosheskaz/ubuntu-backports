@@ -126,10 +126,13 @@ review="the crates to review are in $vendor_tar, which the build leaves with the
 python3 -I "$helper" add-copyright "$tree/rust-vendor" "$inventory" "$notices" "$tree/debian/copyright" ||
 	die "$package: the vendored crates do not match the reviewed notices; $review"
 
+[[ ! -e $tree/debian/rust-std-license.mk ]] || die "$src $version already has debian/rust-std-license.mk"
+cp -- "$std_license_mk" "$tree/debian/"
 if [[ $series == trixie ]]; then
 	# Build in a copy using exactly the lockfile verified against upstream.
 	python3 -I "$helper" rewrite-control-trixie "$tree/debian/control" "$tree/rust-vendor" "$needed"
 	install -m 0755 "packages/$package/debian/trixie.rules" "$tree/debian/rules"
+	python3 -I "$helper" add-std-license "$tree/debian/rules"
 	install -m 0644 "$work/vendoring/Cargo.lock" "$tree/debian/Cargo.lock.vendored"
 else
 	(
@@ -137,8 +140,6 @@ else
 		vendored=$(CARGO_VENDOR_DIR=rust-vendor /usr/share/cargo/bin/dh-cargo-vendored-sources --output-expected)
 		[[ -n $vendored ]] || die "no vendored crate has code; vendoring failed"
 		python3 -I "$helper" rewrite-control debian/control "$toolchain" "$vendored" "$MANIFEST_RUST_VENDOR_BUILD_DEPENDS"
-		[[ ! -e debian/rust-std-license.mk ]] || die "$src $version already has debian/rust-std-license.mk"
-		cp -- "$std_license_mk" debian/
 		python3 -I "$helper" rewrite-rules debian/rules "$toolchain"
 	)
 fi
