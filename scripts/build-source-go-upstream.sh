@@ -72,7 +72,8 @@ go_toolchain_pin "$pristine/go.mod"
 # from this PPA itself (such as golang-1.27-go in backports): Launchpad's
 # builders see all of them.
 add_ppa_dependency_sources "$MANIFEST_PPA" "$series"
-if ! apt-cache show "$GO_TOOLCHAIN_PACKAGE" >/dev/null 2>&1 && [[ ${LP_USER:-} =~ $PACKAGE_NAME_RE ]]; then
+if [[ $series != trixie && ${LP_USER:-} =~ $PACKAGE_NAME_RE ]] &&
+	! apt-cache show "$GO_TOOLCHAIN_PACKAGE" >/dev/null 2>&1; then
 	# Only while installing it: later steps (the version check below, and the
 	# smoke test installing the built .debs) must not see this PPA's earlier
 	# uploads of the package being built.

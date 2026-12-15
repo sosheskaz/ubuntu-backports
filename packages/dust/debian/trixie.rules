@@ -1,0 +1,39 @@
+#!/usr/bin/make -f
+
+BUILD := $(CURDIR)/debian/.cargo-build
+CARGO_HOME_DIR := $(CURDIR)/debian/.cargo-home
+
+export CARGO_HOME := $(CARGO_HOME_DIR)
+export CARGO_NET_OFFLINE := true
+# The orig component includes Cargo.toml.orig files covered by crate checksums.
+export DH_ALWAYS_EXCLUDE = rust-vendor/
+
+%:
+	dh $@ --buildsystem=none --with shell_completions
+
+override_dh_auto_configure:
+	# A separate tree keeps the unpacked sources clean for dpkg-source. Dust's
+	# build.rs regenerates man pages and completions in the working tree.
+	mkdir -p '$(BUILD)/completions' '$(CARGO_HOME_DIR)'
+	cp -a Cargo.toml build.rs src tests config '$(BUILD)/'
+	install -m 0644 debian/Cargo.lock.vendored '$(BUILD)/Cargo.lock'
+	printf '[source.crates-io]\nreplace-with = "vendored"\n[source.vendored]\ndirectory = "%s"\n' \
+		'$(CURDIR)/rust-vendor' >'$(CARGO_HOME_DIR)/config.toml'
+
+override_dh_auto_build:
+	cd '$(BUILD)' && cargo auditable build --release --frozen
+
+override_dh_auto_test:
+	cd '$(BUILD)' && cargo test --release --frozen
+
+override_dh_auto_install:
+	install -D -m 0755 '$(BUILD)/target/release/dust' debian/du-dust/usr/bin/dust
+	install -D -m 0644 '$(BUILD)/Cargo.lock' debian/du-dust/usr/share/doc/du-dust/Cargo.lock
+
+override_dh_auto_clean:
+	rm -rf '$(BUILD)' '$(CARGO_HOME_DIR)'
+
+override_dh_gencontrol:
+	dh_gencontrol -- -Vcargo:Depends= -Vcargo:Recommends= -Vcargo:Suggests= \
+		-Vcargo:Provides= -Vcargo:Built-Using= \
+		-Vcargo:Static-Built-Using="$(shell dpkg-query -W -f='$${source:Package} (= $${source:Version})' rustc)"

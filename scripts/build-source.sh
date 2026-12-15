@@ -98,13 +98,17 @@ bpwork=$work
 message=No-change
 if ((MANIFEST_RUST_VENDOR)); then
 	bpwork=$work/vendored
-	"$repo_root/scripts/rust-vendor.sh" "$package" "$dsc" "$bpwork"
+	"$repo_root/scripts/rust-vendor.sh" "$package" "$dsc" "$bpwork" "$series"
 	dsc=$bpwork/$(basename "$dsc")
 	message=Vendored-crate
 fi
 
 # debuild -S checks build dependencies, so they must be installable here; this
 # is also the first sign of whether the package can build on $series at all.
+if [[ $series == trixie && $package == golang-1.27 ]]; then
+	# Satisfy the source's bootstrap alternative with the prior Go series.
+	DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends golang-1.26-go/trixie-backports
+fi
 DEBIAN_FRONTEND=noninteractive apt-get build-dep -y "$dsc"
 
 if [[ $series == trixie ]]; then
@@ -127,7 +131,7 @@ changes="$bpwork/${src}_$(version_without_epoch "$expected")_source.changes"
 [[ -f $changes ]] ||
 	die "source build did not produce $(basename "$changes"); has its version scheme changed? Files: $(ls "$bpwork")"
 
-require_sorts_above_archive "$dsc" "$expected"
+require_sorts_above_archive "$dsc" "$expected" "$series"
 collect_source_package "$changes" "$outdir"
 gh_output version "$expected"
 gh_output changes "$(basename "$changes")"

@@ -494,11 +494,11 @@ remove_ppa_source() {
 	rm -f -- "/etc/apt/sources.list.d/ppa-$LP_USER-$1.sources" "/etc/apt/keyrings/ppa-$LP_USER-$1.gpg"
 }
 
-# require_sorts_above_archive DSC VERSION: every binary the source package
+# require_sorts_above_archive DSC VERSION [SERIES]: every binary the source package
 # builds must sort above every version apt can already see for it (the
 # series' archive and any PPA sources), or apt would never pick ours.
 require_sorts_above_archive() {
-	local dsc=$1 version=$2 bin archive_version
+	local dsc=$1 version=$2 series=${3:-} bin archive_version
 	local -a binaries
 	mapfile -t binaries < <(python3 -c '
 import sys
@@ -510,6 +510,11 @@ with open(sys.argv[1]) as f:
 	for bin in "${binaries[@]}"; do
 		while read -r archive_version; do
 			[[ -n $archive_version ]] || continue
+			# Debian's official Go backport can coexist with our rebuild.
+			if [[ $series == trixie && $MANIFEST_PACKAGE == golang-1.27 &&
+				$archive_version == *~bpo13+* ]]; then
+				continue
+			fi
 			dpkg --compare-versions "$version" gt "$archive_version" ||
 				die "$version does not sort above $bin $archive_version, which apt already offers"
 			log "$bin: $version > $archive_version"
