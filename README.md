@@ -1,6 +1,6 @@
 # ubuntu-backports
 
-Automated Ubuntu packages, published through two Launchpad PPAs:
+Automated package builds for Debian 13 (Trixie) and Ubuntu 26.04 (Resolute). Ubuntu packages are published through two Launchpad PPAs:
 
 | PPA | What it carries |
 |---|---|
@@ -33,6 +33,37 @@ publishes the binaries.
 |---|---|---|
 | [healthchecksio-cli](packages/healthchecksio-cli.env) | [sosheskaz/healthchecksio-cli](https://github.com/sosheskaz/healthchecksio-cli): ping healthchecks.io checks from the command line | `resolute` (26.04) |
 | [swys](packages/swys.env) | [sosheskaz/swys](https://github.com/sosheskaz/swys): a sysadmin's Swiss Army knife | `resolute` (26.04) |
+
+## Using the Debian Trixie archive
+
+The Trixie archive carries all six packages on amd64 and arm64. It includes
+matching Debian source packages. Adding it at APT's default priority lets
+newer versions of these packages be installed or upgraded automatically.
+
+After the first production publication, download the archive's public
+signing key (`/apt/archive-key.asc`) from the Pages site and verify its
+fingerprint against the maintainer's published fingerprint. Install it as
+`/etc/apt/keyrings/sosheskaz-trixie.asc` with mode 0644. Add
+`/etc/apt/sources.list.d/sosheskaz-trixie.sources`, substituting the production
+Pages hostname:
+
+```text
+Types: deb deb-src
+URIs: https://packages.example.org/apt
+Suites: sosheskaz-trixie
+Components: main
+Signed-By: /etc/apt/keyrings/sosheskaz-trixie.asc
+```
+
+Then run `sudo apt update` and `sudo apt install htop` (or
+`fzf`, `swys`, `healthchecksio-cli`, `du-dust`, or `golang-1.27`).
+`apt source htop` downloads its source without installing it.
+
+The signed APT indexes and pool redirects are deployed together on Cloudflare
+Pages. The redirects point to the exact binary and source files attached to
+tagged public GitHub Releases. APT verifies those files against the signed
+indexes. Once published, a package version keeps its original bytes. Bump
+`TRIXIE_REVISION` for a Debian packaging-only update.
 
 ## Using `ppa:sosheskaz/ppa`
 
@@ -352,10 +383,10 @@ GO_TOOLCHAIN=1.26
 | Piece | What it does |
 |---|---|
 | [`.github/renovate.json5`](.github/renovate.json5) | Tracks each manifest (Debian backports with the `deb` datasource, Go programs with `github-release-attachments`, or `github-releases` when built from upstream tags) and opens one PR per package. On PRs, `renovate.yml` checks that the PR's own config tracks every manifest. |
-| [`build.yml`](.github/workflows/build.yml) | On every PR and push: plans the changed packages, then in an `ubuntu:<series>` container on amd64 and arm64 builds the source package unsigned (a Debian backport with `backportpackage`, vendoring crates for [Rust packages](#rust-packages); a Go program from its release, with [`packaging/go`](packaging/go/debian)), builds binaries and smoke-tests them. It also rehearses signing and `dput` with a throwaway key. It uses no secrets. `build-result` is the single required check. |
+| [`build.yml`](.github/workflows/build.yml) | On every PR and push: plans the changed packages, then in the target Ubuntu or Debian container on amd64 and arm64 builds the source package unsigned (a Debian backport with `backportpackage`, vendoring crates for [Rust packages](#rust-packages); a Go program from its release, with [`packaging/go`](packaging/go/debian)), builds binaries and smoke-tests them. For Ubuntu targets it also rehearses signing and `dput` with a throwaway key. Build jobs use no secrets. `build-result` is the single required check. |
 | [`upload.yml`](.github/workflows/upload.yml) | On merge to `main` (or manually, for one package): skips versions the package's PPA already has, builds the source package without the key, then signs it, runs `dput` in the `launchpad` environment, and waits (up to 30 minutes) for Launchpad to accept the upload, since Launchpad accepts or rejects uploads after the transfer. |
 | [`ppa-release.yml`](.github/workflows/ppa-release.yml) | Every six hours and on request: checks each Debian backport's exact version on Launchpad and installs it from the signed PPA in a clean Ubuntu container on amd64 and arm64. |
-| [`scripts/`](scripts) | The steps above, runnable on their own in an `ubuntu:<series>` container. |
+| [`scripts/`](scripts) | The steps above, runnable on their own in the target container. |
 
 The publication scan reports `verified` after installation and the package's
 smoke hook. A source, build, or APT index that is still pending is reported
@@ -380,6 +411,24 @@ directory. Unlike Launchpad, CI's build still has network access; Go builds
 are offline by construction. A change to `scripts/`, `packaging/` or
 `build.yml` rebuilds every package, so pipeline changes are tested before an
 upload relies on them.
+
+## Debian archive setup
+
+1. Create a Cloudflare Pages Direct Upload project with production branch
+   `main`. Set `APT_SITE_URL` to the HTTPS site root, without `/apt`.
+2. In the protected `debian-apt` Actions environment, allow deployments from
+   `main` and configure `APT_SITE_URL`, `CLOUDFLARE_PAGES_PROJECT`,
+   `CLOUDFLARE_ACCOUNT_ID`, and `APT_SIGNING_FINGERPRINT`. Provision
+   `APT_SIGNING_KEY` as a dedicated exported OpenPGP private key usable without
+   an interactive passphrase. Set `CLOUDFLARE_API_TOKEN` with Pages deployment
+   permission for the account. Publish the signing fingerprint in the install
+   instructions.
+3. Set `APT_BOOTSTRAP=true` in that environment for the first deployment only.
+   Set the repository variable `APT_PUBLISH_ENABLED=true`, then dispatch Build
+   on `main` with the package input empty. Remove `APT_BOOTSTRAP` after the
+   first successful deployment.
+4. Verify `apt update`, install, upgrade, and `apt source` on a fresh Debian 13
+   system. Retain the tagged releases backing the published package URLs.
 
 ## Launchpad setup
 
@@ -468,11 +517,11 @@ build container. Outside it, uv runs it on the same Python version, pinned in
 together with `SERIES`; Renovate doesn't propose it.
 
 To build and smoke-test a package locally the way CI's build job does, in the
-stock `ubuntu:<series>` image (series defaults to the manifest's first):
+stock target image (series defaults to the manifest's first):
 
 ```sh
 mise run build:container htop            # packages land in out/htop-resolute/
-mise run build:container htop resolute
+mise run build:container htop trixie    # packages land in out/htop-trixie/
 ```
 
 It uses the same container runtime as `check:container`, builds for the host's

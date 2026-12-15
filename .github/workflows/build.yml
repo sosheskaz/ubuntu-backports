@@ -49,6 +49,12 @@ jobs:
           mise run lint:python
           mise run test:scripts
 
+      - name: Rehearse the signed Debian archive
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends aptly gnupg
+          python3 tests/trixie-archive.py
+
   plan:
     runs-on: ubuntu-26.04
     permissions:
@@ -57,6 +63,7 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
       count: ${{ steps.plan.outputs.count }}
       ubuntu_count: ${{ steps.plan.outputs.ubuntu_count }}
+      trixie_count: ${{ steps.plan.outputs.trixie_count }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -71,20 +78,30 @@ jobs:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PUSH_BEFORE: ${{ github.event.before }}
           INPUT_PACKAGE: ${{ inputs.package }}
+          APT_PUBLISH_ENABLED: ${{ vars.APT_PUBLISH_ENABLED }}
+          REF: ${{ github.ref }}
         run: |
           # A pipeline change rebuilds every package so it is tested before
           # upload.yml relies on it.
-          pipeline=(--rebuild-all-on scripts/ --rebuild-all-on packaging/ --rebuild-all-on .github/workflows/build.yml)
+          pipeline=(--rebuild-all-on scripts/ --rebuild-all-on packaging/ --rebuild-all-on .github/workflows/build.yml --rebuild-all-on .github/workflows/trixie-publish.yml)
           case $EVENT in
             pull_request) args=(--base "$PR_BASE" "${pipeline[@]}") ;;
             push) args=(--base "$PUSH_BEFORE" "${pipeline[@]}") ;;
             *) if [[ -n $INPUT_PACKAGE ]]; then args=(--package "$INPUT_PACKAGE"); else args=(--all); fi ;;
           esac
           matrix=$(scripts/changed-packages.sh --with-image "${args[@]}")
+          # A newer main run can supersede a queued publication. Build the
+          # complete Debian snapshot whenever main is publishing.
+          if [[ $APT_PUBLISH_ENABLED == true && $REF == refs/heads/main && -z $INPUT_PACKAGE ]] &&
+            jq -e 'any(.include[]; .series == "trixie")' <<<"$matrix" >/dev/null; then
+            trixie=$(scripts/changed-packages.sh --with-image --all --trixie-only)
+            matrix=$(jq -c --argjson trixie "$trixie" '.include |= (map(select(.series != "trixie")) + $trixie.include)' <<<"$matrix")
+          fi
           count=$(jq '.include | length' <<<"$matrix")
           {
             echo "matrix=$matrix"
             echo "count=$count"
+            echo "trixie_count=$(jq '[.include[] | select(.series == "trixie")] | length' <<<"$matrix")"
             echo "ubuntu_count=$(jq '[.include[] | select(.series != "trixie")] | length' <<<"$matrix")"
           } >>"$GITHUB_OUTPUT"
           jq . <<<"$matrix"
@@ -177,6 +194,24 @@ jobs:
           if-no-files-found: error
           overwrite: true # a full re-run keeps the run ID
 
+      - name: Stage Debian archive inputs
+        if: matrix.target.series == 'trixie'
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          mkdir -p out/archive
+          mv out/debs out/archive/
+          if [ "$ARCH" = amd64 ]; then mv out/source out/archive/; fi
+
+      - name: Upload Debian archive inputs
+        if: matrix.target.series == 'trixie'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trixie-${{ matrix.target.package }}-${{ matrix.arch }}
+          path: out/archive/
+          if-no-files-found: error
+          overwrite: true
+
   # Runs the upload job's steps the way upload.yml runs them (bare runner, as
   # the runner user, upload tool set, artifact handoff) with a throwaway key
   # instead of the real one.
@@ -252,3 +287,17 @@ jobs:
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$RESULTS"
           jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<<"$RESULTS" >/dev/null
+
+  publish-trixie:
+    needs: [plan, build-result]
+    if: >-
+      github.repository == 'sosheskaz/ubuntu-backports' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.package)) &&
+      vars.APT_PUBLISH_ENABLED == 'true' &&
+      needs.plan.outputs.trixie_count != '0'
+    permissions:
+      actions: read
+      contents: write
+    # actionlint 1.7.12 only accepts the ./ form for same-repository workflows.
+    uses: ./.github/workflows/trixie-publish.yml # zizmor: ignore[self-repository]
