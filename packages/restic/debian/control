@@ -1,0 +1,28 @@
+Source: restic
+Section: utils
+Priority: optional
+Maintainer: @MAINTAINER@
+# The backup-from-command tests run "python".
+Build-Depends: debhelper-compat (= 13), @GO_BUILD_DEPENDS@, python-is-python3 <!nocheck>
+Standards-Version: 4.7.4
+Homepage: https://restic.net/
+Rules-Requires-Root: no
+
+Package: restic
+Architecture: any
+Depends: ${misc:Depends}, ${shlibs:Depends}
+Recommends: fuse
+Static-Built-Using: ${go:Static-Built-Using}
+Description: backup program with multiple revisions, encryption and more
+ restic is a backup program that is easy to use, fast and verifiable. It
+ encrypts and authenticates the data it stores, assuming the place it stores
+ backups is not trusted, and deduplicates it, so each snapshot takes only the
+ storage of what changed.
+ .
+ It backs up to a local directory, SFTP, a REST server, S3-compatible
+ storage, Backblaze B2, Azure Blob Storage, Google Cloud Storage, OpenStack
+ Swift, or any service rclone supports. With fuse installed, "restic mount"
+ browses the snapshots as a file system.
+ .
+ This package ships the restic command, its man pages, and completion for
+ bash, zsh and fish.

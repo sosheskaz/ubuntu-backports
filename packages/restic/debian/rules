@@ -1,0 +1,89 @@
+#!/usr/bin/make -f
+# restic's debian/rules, in place of packaging/go/debian/rules: its main
+# package is ./cmd/restic, its version is a constant in the source
+# (internal/global.Version), so no -X flag sets it, and "restic generate"
+# writes its man pages and completions. Otherwise it builds as the shared
+# rules do: offline from vendor/, with the toolchain in debian/go.mk, which
+# scripts/build-source-go-upstream.sh writes, and it ships the vendored
+# modules' license files and the Go runtime's.
+
+include debian/go.mk
+include /usr/share/dpkg/pkg-info.mk
+
+BUILD := $(CURDIR)/debian/.build
+DESTDIR := $(CURDIR)/debian/restic
+# Upstream's build.go adds selfupdate to these, for "restic self-update",
+# which would replace the packaged binary; apt updates this one.
+TAGS := disable_grpc_modules
+
+export CGO_ENABLED := 0
+export GOFLAGS := -mod=vendor
+export GOPROXY := off
+export GOTOOLCHAIN := local
+export GOENV := off
+export GOWORK := off
+export GOCACHE := $(BUILD)/cache
+export GOPATH := $(BUILD)/gopath
+export GOMODCACHE := $(BUILD)/gopath/pkg/mod
+
+%:
+	dh $@
+
+override_dh_auto_configure:
+
+# As upstream's release builds, but without -s -w: dh_strip strips the
+# binary and keeps its debug symbols in a -dbgsym package.
+override_dh_auto_build:
+	'$(GO)' build -trimpath -tags '$(TAGS)' -o '$(BUILD)/bin/restic' ./cmd/restic
+	mkdir -p '$(BUILD)/man' '$(BUILD)/completions'
+	'$(BUILD)/bin/restic' generate --man '$(BUILD)/man' \
+		--bash-completion '$(BUILD)/completions/restic.bash' \
+		--zsh-completion '$(BUILD)/completions/restic.zsh' \
+		--fish-completion '$(BUILD)/completions/restic.fish'
+
+# Not -trimpath: some tests find their own source files through
+# runtime.Caller. The builders have no usable home directory, and the tests
+# keep restic's cache there; debhelper gives dh_auto_test one, but this
+# override bypasses it. FUSE needs a device the builders lack (Debian's
+# rules turn these tests off too); tests of the remote backends skip
+# themselves without a server or credentials. The tests that back up a
+# command's output run "python" (debian/control: python-is-python3).
+override_dh_auto_test:
+ifeq (,$(filter nocheck,$(DEB_BUILD_OPTIONS)))
+	mkdir -p '$(BUILD)/home'
+	HOME='$(BUILD)/home' XDG_CACHE_HOME='$(BUILD)/home/.cache' RESTIC_TEST_FUSE=0 \
+		'$(GO)' test -tags '$(TAGS)' ./...
+endif
+
+override_dh_auto_install:
+	install -D -m 0755 '$(BUILD)/bin/restic' '$(DESTDIR)/usr/bin/restic'
+	install -d '$(DESTDIR)/usr/share/man/man1'
+	install -m 0644 '$(BUILD)'/man/*.1 '$(DESTDIR)/usr/share/man/man1/'
+	install -D -m 0644 '$(BUILD)/completions/restic.bash' \
+		'$(DESTDIR)/usr/share/bash-completion/completions/restic'
+	install -D -m 0644 '$(BUILD)/completions/restic.zsh' \
+		'$(DESTDIR)/usr/share/zsh/vendor-completions/_restic'
+	install -D -m 0644 '$(BUILD)/completions/restic.fish' \
+		'$(DESTDIR)/usr/share/fish/vendor_completions.d/restic.fish'
+	# The vendored modules are linked into the binary, so ship their
+	# license and notice files with it. find passes the (upstream-chosen)
+	# file names to install directly, never through a shell.
+	cd vendor && find . -type f ! -name '*.go' \( -iname 'LICENSE*' -o -iname 'LICENCE*' \
+		-o -iname 'COPYING*' -o -iname 'NOTICE*' \) \
+		-exec install -D -m 0644 {} '$(DESTDIR)/usr/share/doc/restic/vendor/{}' \;
+	# So are the Go runtime and standard library, whose BSD license asks
+	# binary redistributions to carry its notice. Debian's toolchain packages
+	# drop Go's LICENSE file and keep its terms in their copyright file.
+	install -D -m 0644 '/usr/share/doc/$(GO_TOOLCHAIN_PACKAGE)/copyright' \
+		'$(DESTDIR)/usr/share/doc/restic/go/copyright'
+
+override_dh_auto_clean:
+	rm -rf '$(BUILD)'
+
+# dwz does not handle Go's DWARF; dh-golang skips it too.
+override_dh_dwz:
+
+# Record the Go toolchain compiled into the static binary, so a Go security
+# update shows which packages need rebuilding.
+override_dh_gencontrol:
+	dh_gencontrol -- -Vgo:Static-Built-Using="$(shell dpkg-query -W -f='$${source:Package} (= $${source:Version})' '$(GO_TOOLCHAIN_PACKAGE)')"

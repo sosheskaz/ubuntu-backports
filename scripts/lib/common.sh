@@ -41,7 +41,9 @@ readonly PPAS='backports ppa'
 # ppa_dependencies PPA -> the PPAs it depends on, one per line. Launchpad
 # builds a PPA's packages with its dependencies' packages available (set by
 # hand on Launchpad, see README "Launchpad setup"); CI adds the same apt
-# sources, so its builds see what Launchpad's builders see.
+# sources, so its builds see what Launchpad's builders see. Launchpad's
+# builders also see the PPA's own packages, which CI adds only to install a
+# Go toolchain from it (build-source-go-upstream.sh).
 ppa_dependencies() {
 	case $1 in
 	backports) ;;
@@ -398,49 +400,61 @@ changelog_identity() {
 }
 
 # add_ppa_dependency_sources PPA SERIES: add the apt sources Launchpad's
-# builders have for PPA (see ppa_dependencies), then update. Each source's
-# key is the one whose fingerprint Launchpad reports for that PPA; the
-# keyserver only supplies the key material. Needs LP_USER when PPA has
-# dependencies.
+# builders have for PPA (see ppa_dependencies), then update. Needs LP_USER
+# when PPA has dependencies.
 add_ppa_dependency_sources() {
-	local ppa=$1 series=$2 dep json fingerprint keyring gpg_home rc got
+	local ppa=$1 series=$2 dep
 	local -a deps
 	ppa_dependencies "$ppa" >/dev/null # dies on an unknown PPA
 	mapfile -t deps < <(ppa_dependencies "$ppa")
 	((${#deps[@]})) || return 0
 	[[ ${LP_USER:-} =~ $PACKAGE_NAME_RE ]] ||
 		die "LP_USER is unset or invalid; the $ppa PPA builds against ${deps[*]} (repository variable, see README)"
-	mkdir -p /etc/apt/keyrings
 	for dep in "${deps[@]}"; do
-		rc=0
-		json=$(lp_get "$LP_API/~$LP_USER/+archive/ubuntu/$dep") || rc=$?
-		case $rc in
-		0) ;;
-		44) die "ppa:$LP_USER/$dep, which $ppa depends on, does not exist" ;;
-		*) die "could not look up ppa:$LP_USER/$dep on Launchpad" ;;
-		esac
-		fingerprint=$(jq -er '.signing_key_fingerprint | strings | select(test("^[0-9A-F]{40}$"))' <<<"$json") ||
-			die "ppa:$LP_USER/$dep has no signing key yet (nothing has been published to it)"
-		keyring=/etc/apt/keyrings/ppa-$LP_USER-$dep.gpg
-		curl --fail --silent --show-error --location --retry 3 --connect-timeout 10 --max-time 60 \
-			"https://keyserver.ubuntu.com/pks/lookup?op=get&options=mr&search=0x$fingerprint" |
-			gpg --dearmor >"$keyring.new" || die "could not fetch key $fingerprint for ppa:$LP_USER/$dep"
-		gpg_home=$(mktemp -d)
-		got=$(gpg --homedir "$gpg_home" --batch --with-colons --show-keys "$keyring.new" | awk -F: '$1 == "pub" { n++ } $1 == "fpr" && !f { f = $10 } END { print n + 0, f }')
-		rm -rf -- "$gpg_home"
-		[[ $got == "1 $fingerprint" ]] ||
-			die "keyserver returned something other than exactly key $fingerprint for ppa:$LP_USER/$dep (got: $got)"
-		mv -- "$keyring.new" "$keyring"
-		cat >"/etc/apt/sources.list.d/ppa-$LP_USER-$dep.sources" <<SOURCES
+		add_ppa_source "$dep" "$series"
+		log "the $ppa PPA builds against ppa:$LP_USER/$dep"
+	done
+	apt-get update --error-on=any
+}
+
+# add_ppa_source PPA SERIES: add ppa:$LP_USER/PPA as an apt source, signed by
+# the key whose fingerprint Launchpad reports for it; the keyserver only
+# supplies the key material. The caller runs apt-get update.
+add_ppa_source() {
+	local ppa=$1 series=$2 json fingerprint keyring gpg_home rc got
+	mkdir -p /etc/apt/keyrings
+	rc=0
+	json=$(lp_get "$LP_API/~$LP_USER/+archive/ubuntu/$ppa") || rc=$?
+	case $rc in
+	0) ;;
+	44) die "ppa:$LP_USER/$ppa does not exist" ;;
+	*) die "could not look up ppa:$LP_USER/$ppa on Launchpad" ;;
+	esac
+	fingerprint=$(jq -er '.signing_key_fingerprint | strings | select(test("^[0-9A-F]{40}$"))' <<<"$json") ||
+		die "ppa:$LP_USER/$ppa has no signing key yet (nothing has been published to it)"
+	keyring=/etc/apt/keyrings/ppa-$LP_USER-$ppa.gpg
+	curl --fail --silent --show-error --location --retry 3 --connect-timeout 10 --max-time 60 \
+		"https://keyserver.ubuntu.com/pks/lookup?op=get&options=mr&search=0x$fingerprint" |
+		gpg --dearmor >"$keyring.new" || die "could not fetch key $fingerprint for ppa:$LP_USER/$ppa"
+	gpg_home=$(mktemp -d)
+	got=$(gpg --homedir "$gpg_home" --batch --with-colons --show-keys "$keyring.new" | awk -F: '$1 == "pub" { n++ } $1 == "fpr" && !f { f = $10 } END { print n + 0, f }')
+	rm -rf -- "$gpg_home"
+	[[ $got == "1 $fingerprint" ]] ||
+		die "keyserver returned something other than exactly key $fingerprint for ppa:$LP_USER/$ppa (got: $got)"
+	mv -- "$keyring.new" "$keyring"
+	cat >"/etc/apt/sources.list.d/ppa-$LP_USER-$ppa.sources" <<SOURCES
 Types: deb
-URIs: https://ppa.launchpadcontent.net/$LP_USER/$dep/ubuntu
+URIs: https://ppa.launchpadcontent.net/$LP_USER/$ppa/ubuntu
 Suites: $series
 Components: main
 Signed-By: $keyring
 SOURCES
-		log "added ppa:$LP_USER/$dep (key $fingerprint), which the $ppa PPA builds against"
-	done
-	apt-get update --error-on=any
+	log "added ppa:$LP_USER/$ppa (key $fingerprint)"
+}
+
+# remove_ppa_source PPA: undo add_ppa_source. The caller runs apt-get update.
+remove_ppa_source() {
+	rm -f -- "/etc/apt/sources.list.d/ppa-$LP_USER-$1.sources" "/etc/apt/keyrings/ppa-$LP_USER-$1.gpg"
 }
 
 # require_sorts_above_archive DSC VERSION: every binary the source package

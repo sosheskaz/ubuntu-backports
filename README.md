@@ -22,6 +22,7 @@ publishes the binaries.
 | [tmux](packages/tmux.env) | `forky` (testing) | `resolute` (26.04) | 3.7 and 3.8 add floating and modal panes, built-in light and dark themes (set `theme` to `terminal` for the old colours) and hooks for OSC 133 shell prompts |
 | [dust](packages/dust.env) (`du-dust`) | `forky` (testing) | `resolute` (26.04) | Newer than resolute's 1.2.4; built from vendored crates (see [Rust packages](#rust-packages)) |
 | [fzf](packages/fzf.env) | upstream ([junegunn/fzf](https://github.com/junegunn/fzf)) | `resolute` (26.04) | Newer than resolute's 0.67.0; built from upstream releases, since Debian's packaging needs tools resolute lacks (see [Go programs from upstream](#go-programs-from-upstream)) |
+| [restic](packages/restic.env) | upstream ([restic/restic](https://github.com/restic/restic)) | `resolute` (26.04) | Newer than resolute's 0.18.1; built from upstream releases with the PPA's Go 1.27, since Debian's 0.20.0 needs `dh-go` and a Go newer than resolute's (see [Go programs from upstream](#go-programs-from-upstream)) |
 
 ### `ppa:sosheskaz/ppa`
 
@@ -304,9 +305,12 @@ GO_TOOLCHAIN=1.26
   the commit is `git ls-remote https://github.com/<owner>/<repo>
   'refs/tags/<tag>^{}'`. The build fetches the tag and fails if it points
   anywhere else, so a moved tag can't change what a version contains.
-- `GO_TOOLCHAIN` picks the series' `golang-1.N-go` to build with. It must
-  be at least the Go version in `go.mod`'s `go` directive, which is only
-  the module's minimum.
+- `GO_TOOLCHAIN` picks the `golang-1.N-go` to build with. It must be at
+  least the Go version in `go.mod`'s `go` directive, which is only the
+  module's minimum. It comes from the series, or, as on Launchpad, whose
+  builders see a PPA's own packages, from this PPA (restic uses backports'
+  `golang-1.27-go`). CI adds the PPA only to install the toolchain, so the
+  rest of the build doesn't see the PPA's earlier uploads.
 - The tag's tree becomes `<name>_<version>.orig.tar.gz` (`git archive`),
   and its modules, vendored with that toolchain and checked against
   `go.sum`, become `<name>_<version>.orig-vendor.tar.xz`. Both are made

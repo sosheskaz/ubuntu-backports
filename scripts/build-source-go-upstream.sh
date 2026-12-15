@@ -68,11 +68,29 @@ else
 fi
 
 go_toolchain_pin "$pristine/go.mod"
-# The toolchain comes from the archive and the PPAs this one depends on,
-# exactly as on Launchpad.
+# The toolchain comes from the archive and the PPAs this one depends on, or
+# from this PPA itself (such as golang-1.27-go in backports): Launchpad's
+# builders see all of them.
 add_ppa_dependency_sources "$MANIFEST_PPA" "$series"
-apt-cache show "$GO_TOOLCHAIN_PACKAGE" >/dev/null 2>&1 ||
-	die "GO_TOOLCHAIN=$MANIFEST_GO_TOOLCHAIN needs $GO_TOOLCHAIN_PACKAGE, which $series and the PPAs the $MANIFEST_PPA PPA depends on do not have"
+if ! apt-cache show "$GO_TOOLCHAIN_PACKAGE" >/dev/null 2>&1 && [[ ${LP_USER:-} =~ $PACKAGE_NAME_RE ]]; then
+	# Only while installing it: later steps (the version check below, and the
+	# smoke test installing the built .debs) must not see this PPA's earlier
+	# uploads of the package being built.
+	add_ppa_source "$MANIFEST_PPA" "$series"
+	apt-get update --error-on=any
+	if apt-cache show "$GO_TOOLCHAIN_PACKAGE" >/dev/null 2>&1; then
+		log "installing $GO_TOOLCHAIN_PACKAGE from the $MANIFEST_PPA PPA itself"
+		DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$GO_TOOLCHAIN_PACKAGE"
+	fi
+	remove_ppa_source "$MANIFEST_PPA"
+	apt-get update --error-on=any
+fi
+# An installed toolchain stays visible to apt-cache through dpkg's status.
+if ! apt-cache show "$GO_TOOLCHAIN_PACKAGE" >/dev/null 2>&1; then
+	[[ -n ${LP_USER:-} ]] ||
+		die "GO_TOOLCHAIN=$MANIFEST_GO_TOOLCHAIN needs $GO_TOOLCHAIN_PACKAGE, which $series does not have; set LP_USER to look in the $MANIFEST_PPA PPA too"
+	die "GO_TOOLCHAIN=$MANIFEST_GO_TOOLCHAIN needs $GO_TOOLCHAIN_PACKAGE, which $series, the $MANIFEST_PPA PPA and the PPAs it depends on do not have"
+fi
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$GO_TOOLCHAIN_PACKAGE"
 
 mkdir "$work/vendored"
