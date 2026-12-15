@@ -5,9 +5,10 @@ Source: https://crates.io/crates/lolcrab
 Comment: The orig tarball is lolcrab's .crate from crates.io, unchanged.
  rust-vendor/ holds the crates its Cargo.lock pins; those with code for
  Linux are compiled into /usr/bin/lolcrab, with the Rust standard library,
- whose license is in /usr/share/doc/lolcrab/rust/copyright. The stanzas
- for rust-vendor/ below list each crate's notices; crates whose code is
- only for other platforms are empty stubs.
+ whose notices are in /usr/share/doc/lolcrab/rust/: Ubuntu's copyright file
+ and upstream's COPYRIGHT. The stanzas for rust-vendor/ below list each
+ crate's notices; crates whose code is only for other platforms are empty
+ stubs.
 
 Files: *
 Copyright: Copyright (c) 2019 David Knaack

@@ -267,6 +267,16 @@ https://launchpad.net/ubuntu/+archive/primary/+files/foo_1.0.orig.tar.gz' "$(gre
 
 # --- Refusals ------------------------------------------------------------------
 
+test_our_own_packaging_takes_the_system_libraries_its_crates_link() {
+	new_scratch
+	printf '%s\n' 'Source: lolcrab' \
+		'Build-Depends: debhelper-compat (= 13), dh-sequence-cargo, cargo:native, rustc:native, libstd-rust-dev' \
+		'' 'Package: lolcrab' 'Architecture: any' >control
+	# RUST_VENDOR_BUILD_DEPENDS, as for a Debian backport.
+	helper rewrite-own-control control '' 'clap@4.6.7' 'libpcre2-dev pkgconf'
+	assert_contains $' libstd-rust-dev,\n cargo-auditable,\n rust-src,\n libpcre2-dev,\n pkgconf\n' "$(cat control)"$'\n'
+}
+
 test_an_orig_tarball_ubuntu_has_with_other_files_fails_before_upload() {
 	new_scratch
 	new_fake_launchpad
