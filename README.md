@@ -424,6 +424,12 @@ SERIES="resolute"
   covers the crate itself; the vendored crates' notices are appended to it.
 - Versions follow `ppa:sosheskaz/ppa`'s scheme (see [Versions](#versions));
   `REVISION` republishes the same crate version.
+- `CRATE_VERSION` is a stable release, `X.Y.Z`. Pre-releases are refused:
+  dpkg cannot order every semver pre-release as semver does (it would put
+  `1.0.0-rc-fix` below `1.0.0-rc`), and Renovate proposes none from a stable
+  version. A release published with build metadata (`0.18.8+1.9.7`) is
+  written without it, as Renovate writes it; the build finds it in the index,
+  and the Debian version leaves the metadata out.
 
 ## How it works
 

@@ -28,31 +28,38 @@ crates_io_index_path() {
 # crates_io_fetch FILE: download the manifest's crate version to FILE. The
 # index must list that version, not yanked, with FILE's SHA-256, which is set
 # as CRATE_SHA256. crates.io never replaces a published version, so this is
-# what a manifest pin would check, without one to keep up to date.
+# what a manifest pin would check, without one to keep up to date. A release
+# may carry build metadata (0.4.2+release.1) that Renovate drops from the
+# manifest's version; CRATE_PUBLISHED_VERSION is the version as published.
+# crates.io refuses a second release differing only in build metadata.
 crates_io_fetch() {
-	local out=$1 name=$MANIFEST_DEP_NAME version=$MANIFEST_RELEASE_VERSION index url entries entry cksum actual
+	local out=$1 name=$MANIFEST_DEP_NAME version=$MANIFEST_RELEASE_VERSION index url entries entry cksum actual published
 	index=$(mktemp)
 	url="$CRATES_IO_INDEX/$(crates_io_index_path "$name")"
 	crates_io_get "$url" "$index" || die "could not read $name's entry in the crates.io index ($url)"
-	entries=$(jq -cs --arg v "$version" 'map(select(.vers == $v))' "$index") ||
+	entries=$(jq -cs --arg v "$version" 'map(select((.vers | sub("\\+.*$"; "")) == $v))' "$index") ||
 		die "$url is not a crates.io index file"
 	case $(jq length <<<"$entries") in
 	0) die "crates.io has no $name $version" ;;
 	1) entry=$(jq -c '.[0]' <<<"$entries") ;;
-	*) die "the crates.io index lists $name $version more than once" ;;
+	*) die "the crates.io index lists $name $version more than once ($(jq -r 'map(.vers) | join(", ")' <<<"$entries"))" ;;
 	esac
 	[[ $(jq -r .name <<<"$entry") == "$name" ]] ||
 		die "crates.io names the crate $(jq -r .name <<<"$entry"), not $name; use that as depName"
 	jq -e '.yanked == false' <<<"$entry" >/dev/null || die "crates.io has yanked $name $version"
+	published=$(jq -r .vers <<<"$entry")
+	[[ $published =~ ^$version(\+[0-9A-Za-z.-]+)?$ ]] || die "the crates.io index gives $name $version the invalid version '$published'"
+	[[ $published == "$version" ]] || log "crates.io publishes $name $version as $published"
 	cksum=$(jq -r .cksum <<<"$entry")
 	[[ $cksum =~ $SHA256_RE ]] || die "the crates.io index gives $name $version the invalid checksum '$cksum'"
 
-	url="$CRATES_IO_DL/$name/$name-$version.crate"
+	url="$CRATES_IO_DL/$name/$name-$published.crate"
 	log "fetching $url"
 	crates_io_get "$url" "$out" || die "could not download $url"
 	actual=$(sha256sum "$out" | cut -d' ' -f1)
 	[[ $actual == "$cksum" ]] || die "$(basename "$url") has SHA-256 $actual, but the crates.io index lists $cksum"
 	CRATE_SHA256=$cksum
+	CRATE_PUBLISHED_VERSION=$published
 }
 
 # crates_io_debian_tree TREE VERSION SERIES: give the unpacked crate in TREE
@@ -81,11 +88,12 @@ crates_io_debian_tree() {
 	printf '%s\n' "$control" >"$tree/debian/control"
 	printf '{"package":"%s","files":{}}\n' "$CRATE_SHA256" >"$tree/debian/cargo-checksum.json"
 
+	local published=${CRATE_PUBLISHED_VERSION:?crates_io_fetch sets it}
 	cat >"$tree/debian/changelog" <<EOF
 $MANIFEST_SOURCE_PACKAGE ($version) $series; urgency=medium
 
-  * $crate from crates.io for $series, with the crates its Cargo.lock
-    pins vendored. $MANIFEST_DEP_NAME-$MANIFEST_RELEASE_VERSION.crate has sha256
+  * $MANIFEST_DEP_NAME $published from crates.io for $series, with the crates its Cargo.lock
+    pins vendored. $MANIFEST_DEP_NAME-$published.crate has sha256
     $CRATE_SHA256.
 
  -- $DEBFULLNAME <$DEBEMAIL>  $(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S +0000')

@@ -34,9 +34,13 @@ readonly SHA256_RE='^[0-9a-f]{64}$'
 # golang-1.26-go installs into /usr/lib/go-1.26/bin.
 readonly GIT_COMMIT_RE='^[0-9a-f]{40}$'
 readonly GO_TOOLCHAIN_RE='^1\.[1-9][0-9]*$'
-# A crates.io crate name and a crate version (semver, as cargo requires).
+# A crates.io crate name, and the crate versions SOURCE=crates-io takes: stable
+# semver releases. No pre-releases, because dpkg cannot order every one as
+# semver does (1.0.0-rc-fix follows 1.0.0-rc; no '~' mapping keeps that and
+# rc.10 after rc.9 and a.1 before ab.1). No build metadata, which Renovate
+# drops and crates_io_fetch finds in the index.
 readonly CRATE_NAME_RE='^[A-Za-z][A-Za-z0-9_-]{0,63}$'
-readonly CRATE_VERSION_RE='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$'
+readonly CRATE_VERSION_RE='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
 
 # The PPAs a manifest's PPA= can name, all owned by LP_USER.
 #   backports: other people's software, newer than Ubuntu ships it or not in
@@ -236,7 +240,13 @@ manifest_load() {
 	crates-io)
 		[[ $datasource == crate ]] || die "$path: missing '# renovate: datasource=crate depName=<crate>' comment"
 		[[ $MANIFEST_DEP_NAME =~ $CRATE_NAME_RE ]] || die "$path: invalid depName '$MANIFEST_DEP_NAME' (expected a crates.io crate name)"
-		[[ $crate_version =~ $CRATE_VERSION_RE ]] || die "$path: invalid CRATE_VERSION '$crate_version'"
+		if [[ ! $crate_version =~ $CRATE_VERSION_RE ]]; then
+			[[ ! ${crate_version%%+*} =~ $CRATE_VERSION_RE ]] ||
+				die "$path: CRATE_VERSION $crate_version has build metadata; write ${crate_version%%+*}, as Renovate does, and the build finds the release in the crates.io index"
+			[[ ! $crate_version =~ ^[0-9]+\.[0-9]+\.[0-9]+- ]] ||
+				die "$path: CRATE_VERSION $crate_version is a pre-release; SOURCE=crates-io packages stable releases only, because dpkg cannot order every semver pre-release as semver does"
+			die "$path: invalid CRATE_VERSION '$crate_version'"
+		fi
 		[[ -z $MANIFEST_DEBIAN_VERSION$MANIFEST_SOURCE_PACKAGE ]] ||
 			die "$path: DEBIAN_VERSION and SOURCE_PACKAGE are for SOURCE=debian-backport"
 		[[ -z $rust_vendor ]] || die "$path: RUST_VENDOR is for SOURCE=debian-backport; SOURCE=crates-io always vendors"
@@ -250,7 +260,7 @@ manifest_load() {
 		MANIFEST_SOURCE_PACKAGE=$MANIFEST_PACKAGE
 		MANIFEST_RUST_VENDOR=1
 		MANIFEST_RELEASE_VERSION=$crate_version
-		MANIFEST_UPSTREAM_VERSION=${crate_version//-/\~}
+		MANIFEST_UPSTREAM_VERSION=$crate_version
 		;;
 	*) die "$path: unsupported SOURCE '$MANIFEST_SOURCE' (supported: debian-backport, go-release, go-upstream, crates-io)" ;;
 	esac

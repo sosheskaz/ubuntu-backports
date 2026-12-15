@@ -41,6 +41,27 @@ https://static.crates.io/crates/lolcrab/lolcrab-0.4.1.crate" "$(<requests)"
 	assert_eq "$(sha256sum lolcrab_0.4.1.orig.tar.gz | cut -d' ' -f1)" "$CRATE_SHA256"
 }
 
+example_a_release_with_build_metadata_is_found_by_the_version_renovate_writes() {
+	new_checkout
+	# Renovate drops build metadata, so it proposes 0.4.2 for this release.
+	write_crate_manifest lolcrab 0.4.2
+	load lolcrab
+	publish_crate lolcrab 0.4.2+release.1
+
+	crates_io_fetch lolcrab_0.4.2.orig.tar.gz
+
+	assert_eq "https://index.crates.io/lo/lc/lolcrab
+https://static.crates.io/crates/lolcrab/lolcrab-0.4.2+release.1.crate" "$(<requests)"
+	assert_eq "0.4.2+release.1" "$CRATE_PUBLISHED_VERSION"
+	# Build metadata does not order versions; Debian's leaves it out.
+	assert_eq "0.4.2-0ppa1~ubuntu26.04.1" "$(manifest_version 26.04)"
+	unpack_tarball lolcrab_0.4.2.orig.tar.gz tree
+	DEBFULLNAME='Pat Packager' DEBEMAIL=pat@example.invalid
+	crates_io_debian_tree tree 0.4.2-0ppa1~ubuntu26.04.1 resolute
+	assert_eq "  * lolcrab 0.4.2+release.1 from crates.io for resolute, with the crates its Cargo.lock
+    pins vendored. lolcrab-0.4.2+release.1.crate has sha256" "$(sed -n 3,4p tree/debian/changelog)"
+}
+
 example_the_debian_tree_names_the_crate_and_its_checksum() {
 	new_checkout
 	write_crate_manifest lolcrab 0.4.1
@@ -69,12 +90,11 @@ example_the_debian_tree_names_the_crate_and_its_checksum() {
 
 # --- Manifests ---------------------------------------------------------------
 
-test_revision_toolchain_and_pre_release_versions() {
+test_revision_and_toolchain() {
 	new_checkout
-	write_crate_manifest lolcrab 1.0.0-rc.1 $'\nREVISION=2\nRUST_TOOLCHAIN=1.97'
+	write_crate_manifest lolcrab 1.0.0 $'\nREVISION=2\nRUST_TOOLCHAIN=1.97'
 	load lolcrab
-	assert_eq "1.0.0-rc.1" "$MANIFEST_RELEASE_VERSION"
-	assert_eq "1.0.0~rc.1-0ppa2~ubuntu26.04.1" "$(manifest_version 26.04)"
+	assert_eq "1.0.0-0ppa2~ubuntu26.04.1" "$(manifest_version 26.04)"
 	assert_eq "1.97" "$MANIFEST_RUST_TOOLCHAIN"
 }
 
@@ -82,6 +102,15 @@ test_manifest_errors() {
 	new_checkout
 	write_crate_manifest lolcrab 0.4
 	assert_fails "invalid CRATE_VERSION '0.4'" load lolcrab
+	# dpkg cannot order every semver pre-release as semver does: after
+	# 1.0.0-rc, Renovate would offer 1.0.0-rc-fix, which would sort lower.
+	write_crate_manifest lolcrab 1.0.0-rc
+	assert_fails "CRATE_VERSION 1.0.0-rc is a pre-release" load lolcrab
+	write_crate_manifest lolcrab 1.0.0-rc-fix
+	assert_fails "CRATE_VERSION 1.0.0-rc-fix is a pre-release" load lolcrab
+	# Renovate writes versions without build metadata; the index has it.
+	write_crate_manifest lolcrab 0.4.2+release.1
+	assert_fails "CRATE_VERSION 0.4.2+release.1 has build metadata; write 0.4.2" load lolcrab
 	# Renovate's \S+ would capture quotes, so the version is read as written.
 	write_crate_manifest lolcrab '"0.4.1"'
 	assert_fails "invalid CRATE_VERSION '\"0.4.1\"'" load lolcrab
@@ -143,6 +172,12 @@ test_a_yanked_missing_or_altered_crate_is_refused() {
 
 	publish_crate lolcrab 0.4.1 true
 	assert_fails "crates.io has yanked lolcrab 0.4.1" crates_io_fetch orig.tar.gz
+
+	# crates.io refuses a second release that differs only in build metadata.
+	rm -r registry
+	publish_crate lolcrab 0.4.1
+	publish_crate lolcrab 0.4.1+other
+	assert_fails "the crates.io index lists lolcrab 0.4.1 more than once (0.4.1, 0.4.1+other)" crates_io_fetch orig.tar.gz
 
 	rm -r registry
 	publish_crate lolcrab 0.4.1
