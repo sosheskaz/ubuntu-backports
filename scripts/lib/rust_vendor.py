@@ -336,7 +336,9 @@ def format_relations(relations):
 PACKAGE_NAME_RE = re.compile(r"[a-z0-9][a-z0-9+.-]+")
 
 
-def rewrite_control(control_path, toolchain, vendored_sources, build_depends="", *, trixie_msrv=""):
+def rewrite_control(
+    control_path, toolchain, vendored_sources, build_depends="", *, trixie_msrv=""
+):
     """Edit the source paragraph only; binary paragraphs stay as Debian wrote them."""
     extra = build_depends.split()
     for name in extra:
