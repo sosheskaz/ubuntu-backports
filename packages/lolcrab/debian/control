@@ -16,6 +16,3 @@ Description: colorize text with gradients and noise, like lolcat
  lolcrab prints files or standard input in rainbow colors, like lolcat,
  picking each character's color from a gradient with OpenSimplex noise.
  It has preset and custom (CSS) gradients, a linear mode, and animation.
- .
- This package ships the lolcrab command and its completions for bash, zsh
- and fish.

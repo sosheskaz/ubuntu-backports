@@ -416,9 +416,8 @@ SERIES="resolute"
   and `copyright`), over the shared files in
   [`packaging/rust`](packaging/rust/debian). `control` fills the
   `@MAINTAINER@` placeholder and lists no `librust-*` crates; `rules` runs
-  `dh $@ --buildsystem cargo`, and must not define
-  `execute_after_dh_installdocs`. [lolcrab's](packages/lolcrab/debian/rules)
-  also installs the shell completions its build script writes.
+  `dh $@ --buildsystem cargo` and must not define
+  `execute_after_dh_installdocs` (see [lolcrab's](packages/lolcrab/debian)).
 - The crates are then vendored as for a [Rust package](#rust-packages), with
   the same checks, notice review and standard library license, and
   `RUST_TOOLCHAIN` works the same way. `packages/<name>/debian/copyright`

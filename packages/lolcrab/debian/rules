@@ -2,16 +2,9 @@
 # lolcrab's debian/rules. dh-cargo builds it from the crates in rust-vendor/:
 # scripts/rust-vendor.sh adds the settings for that below this comment, and
 # the Rust standard library's license (README "Rust programs from crates.io").
+#
+# No shell completions: build.rs means to write them, but reads OUT_DIR with
+# option_env!, which cargo sets only when the script runs, so it never does.
 
 %:
 	dh $@ --buildsystem cargo
-
-# build.rs writes completions for every shell clap_complete supports into
-# OUT_DIR, which dh-cargo's cargo install links as debian/cargo_out_dir.
-execute_after_dh_auto_install:
-	install -D -m 0644 debian/cargo_out_dir/completions/lolcrab.bash \
-		debian/lolcrab/usr/share/bash-completion/completions/lolcrab
-	install -D -m 0644 debian/cargo_out_dir/completions/_lolcrab \
-		debian/lolcrab/usr/share/zsh/vendor-completions/_lolcrab
-	install -D -m 0644 debian/cargo_out_dir/completions/lolcrab.fish \
-		debian/lolcrab/usr/share/fish/vendor_completions.d/lolcrab.fish
