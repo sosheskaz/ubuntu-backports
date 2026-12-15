@@ -106,7 +106,7 @@ python3 -I "$helper" add-copyright "$tree/rust-vendor" "$inventory" "$notices" "
 	cd "$tree"
 	vendored=$(CARGO_VENDOR_DIR=rust-vendor /usr/share/cargo/bin/dh-cargo-vendored-sources --output-expected)
 	[[ -n $vendored ]] || die "no vendored crate has code; vendoring failed"
-	python3 -I "$helper" rewrite-control debian/control "$toolchain" "$vendored"
+	python3 -I "$helper" rewrite-control debian/control "$toolchain" "$vendored" "$MANIFEST_RUST_VENDOR_BUILD_DEPENDS"
 	python3 -I "$helper" rewrite-rules debian/rules "$toolchain"
 )
 

@@ -124,6 +124,18 @@ example_without_a_toolchain_the_series_default_rustc_builds_it() {
 	assert_contains 'export CARGO_VENDOR_DIR = rust-vendor' "$(cat rules)"
 }
 
+example_system_libraries_that_vendored_sys_crates_link_are_added() {
+	new_scratch
+	write_debcargo_control control
+
+	# ripgrep's manifest: pcre2-sys finds the system PCRE2 through pkg-config,
+	# as Debian's archive crate does. Without them it would build the copy it
+	# bundles and link it statically.
+	helper rewrite-control control 1.97 'pcre2-sys@0.2.10' 'libpcre2-dev pkgconf'
+
+	assert_contains $'Build-Depends-Arch:\n cargo:native,\n rustc:native,\n libstd-rust-dev,\n rustc-1.97:native,\n cargo-1.97:native,\n libpcre2-dev,\n pkgconf\nMaintainer:' "$(cat control)"
+}
+
 example_vendoring_may_drop_locked_crates_but_never_add_one() {
 	new_scratch
 	write_lock upstream.lock clap@4.6.7 winapi-util@0.1.9
@@ -447,6 +459,25 @@ test_a_selected_toolchain_replaces_the_default_rustc_version_requirement() {
 	helper rewrite-control unversioned-toolchain '' 'clap@4.6.7'
 	assert_contains ' rustc:native (>= 1.95),' "$(cat unversioned-toolchain)"
 	assert_contains ' libstd-rust-dev (>= 1.95)' "$(cat unversioned-toolchain)"
+}
+
+test_added_build_dependencies_are_package_names_listed_once() {
+	new_scratch
+	write_debcargo_control control
+	cp control original
+
+	# Each word must be a package name: a comma or a version would let the
+	# manifest write arbitrary relations.
+	assert_fails "invalid package name in BUILD_DEPENDS: 'libpcre2-dev,'" \
+		helper rewrite-control control '' 'clap@4.6.7' 'libpcre2-dev, pkgconf'
+	assert_fails "invalid package name in BUILD_DEPENDS: '(>='" \
+		helper rewrite-control control '' 'clap@4.6.7' 'libpcre2-dev (>= 10.46)'
+	assert_eq "$(cat original)" "$(cat control)"
+
+	# One already in any build dependency field is not added again.
+	helper rewrite-control control '' 'clap@4.6.7' 'pkgconf dh-sequence-cargo pkgconf'
+	assert_contains $' libstd-rust-dev,\n pkgconf\nMaintainer:' "$(cat control)"
+	assert_eq 1 "$(grep -c 'dh-sequence-cargo' control)"
 }
 
 test_control_comments_between_continuation_lines_are_read_as_dpkg_does() {

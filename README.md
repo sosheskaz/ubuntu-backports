@@ -18,6 +18,7 @@ publishes the binaries.
 | Package | Debian suite | Ubuntu series | Why |
 |---|---|---|---|
 | [golang-1.27](packages/golang-1.27.env) | `forky` (testing) | `resolute` (26.04) | Go 1.27 toolchain (`/usr/lib/go-1.27/bin/go`); `resolute` has Go 1.26. `ppa:sosheskaz/ppa` builds with it. |
+| [ripgrep](packages/ripgrep.env) | `forky` (testing) | `resolute` (26.04) | Newer than resolute's 15.1.0; built from vendored crates with rustc 1.97 (see [Rust packages](#rust-packages)) |
 | [htop](packages/htop.env) | `forky` (testing) | `resolute` (26.04) | 3.5.x adds the `CONTAINER` column, the `DiskIORate` meter and `show_cpu_smt_labels` |
 | [tmux](packages/tmux.env) | `forky` (testing) | `resolute` (26.04) | 3.7 and 3.8 add floating and modal panes, built-in light and dark themes (set `theme` to `terminal` for the old colours) and hooks for OSC 133 shell prompts |
 | [dust](packages/dust.env) (`du-dust`) | `forky` (testing) | `resolute` (26.04) | Newer than resolute's 1.2.4; built from vendored crates (see [Rust packages](#rust-packages)) |
@@ -174,6 +175,8 @@ RUST_VENDOR=1
 # Optional: build with Ubuntu's versioned rustc-1.97, if the crates need a
 # newer rustc than the series' default. (Comments go on their own lines.)
 RUST_TOOLCHAIN=1.97
+# Optional: system libraries that vendored -sys crates link.
+RUST_VENDOR_BUILD_DEPENDS="libpcre2-dev pkgconf"
 ```
 
 The source package then carries the crates pinned by upstream's `Cargo.lock`
@@ -184,6 +187,14 @@ vendored mode, as Ubuntu's own vendored packages do. The changelog entry reads
 "Vendored-crate backport". If the crates need a newer rustc than the build
 would use, vendoring fails and names the crate and the toolchains the series
 has.
+
+Debian's `librust-*-sys-dev` packages also bring in the C libraries their
+crates link. A vendored `-sys` crate that doesn't find its library may
+compile the copy it bundles and link it statically, and dh-cargo then stops
+the build. `RUST_VENDOR_BUILD_DEPENDS` adds the series' packages to the build
+dependencies instead (with `pkgconf` if the crate looks for the library
+through pkg-config, as `pcre2-sys` does), so the binary links the shared
+library and gets its security updates.
 
 Every vendored package must pass these checks:
 
