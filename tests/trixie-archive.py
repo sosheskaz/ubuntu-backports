@@ -94,7 +94,8 @@ def main(work):
     run(*gpg, "--output", str(keyring), "--export")
 
     for directory in (
-        "etc",
+        "etc/apt.conf.d",
+        "etc/preferences.d",
         "state/lists/partial",
         "cache/archives/partial",
         "downloads",
@@ -138,6 +139,11 @@ def main(work):
                 "--clearsign",
                 str(dist / "Release"),
             )
+            # SimpleHTTPRequestHandler compares modification times at
+            # one-second resolution. Model distinct deployments without a
+            # sleep so APT's conditional GET sees the second signed index.
+            deployed_at = 1_700_000_000 + int(version)
+            os.utime(dist / "InRelease", (deployed_at, deployed_at))
             releases = stage / "release"
             releases.mkdir()
             for path in (stage / "apt/pool").rglob("*"):
