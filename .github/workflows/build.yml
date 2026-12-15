@@ -107,7 +107,10 @@ jobs:
     # Go's ThreadSanitizer tests must be able to turn off ASLR on some runners.
     # Grant the seccomp exception only to the Go toolchain builds.
     container:
-      image: ${{ matrix.target.series == 'trixie' && 'debian:trixie' || format('ubuntu:{0}', matrix.target.series) }}
+      image: >-
+        ${{ matrix.target.series == 'trixie' &&
+            'debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2' ||
+            'ubuntu:resolute@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd' }}
       options: --init ${{ startsWith(matrix.target.package, 'golang-') && '--security-opt seccomp=unconfined' || '' }}
     permissions:
       contents: read
