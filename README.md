@@ -17,7 +17,7 @@ publishes the binaries.
 
 | Package | Debian suite | Ubuntu series | Why |
 |---|---|---|---|
-| [golang-1.27](packages/golang-1.27.env) | `forky` (testing) | `resolute` (26.04) | Go 1.27 toolchain (`/usr/lib/go-1.27/bin/go`); `resolute` has Go 1.26. `ppa:sosheskaz/ppa` builds with it. |
+| [golang-1.27](packages/golang-1.27.env) | `forky` (testing) | `resolute` (26.04) | Go 1.27 toolchain (`/usr/lib/go-1.27/bin/go`); `resolute` has Go 1.26. `ppa:sosheskaz/ppa` and restic build with it. |
 | [htop](packages/htop.env) | `forky` (testing) | `resolute` (26.04) | 3.5.x adds the `CONTAINER` column, the `DiskIORate` meter and `show_cpu_smt_labels` |
 | [dust](packages/dust.env) (`du-dust`) | `forky` (testing) | `resolute` (26.04) | Newer than resolute's 1.2.4; built from vendored crates (see [Rust packages](#rust-packages)) |
 | [fzf](packages/fzf.env) | upstream ([junegunn/fzf](https://github.com/junegunn/fzf)) | `resolute` (26.04) | Newer than resolute's 0.67.0; built from upstream releases, since Debian's packaging needs tools resolute lacks (see [Go programs from upstream](#go-programs-from-upstream)) |
@@ -304,9 +304,12 @@ GO_TOOLCHAIN=1.26
   the commit is `git ls-remote https://github.com/<owner>/<repo>
   'refs/tags/<tag>^{}'`. The build fetches the tag and fails if it points
   anywhere else, so a moved tag can't change what a version contains.
-- `GO_TOOLCHAIN` picks the series' `golang-1.N-go` to build with. It must
-  be at least the Go version in `go.mod`'s `go` directive, which is only
-  the module's minimum.
+- `GO_TOOLCHAIN` picks the `golang-1.N-go` to build with. It must be at
+  least the Go version in `go.mod`'s `go` directive, which is only the
+  module's minimum. It comes from the series, or, as on Launchpad, whose
+  builders see a PPA's own packages, from this PPA (restic uses backports'
+  `golang-1.27-go`). CI adds the PPA only to install the toolchain, so the
+  rest of the build doesn't see the PPA's earlier uploads.
 - The tag's tree becomes `<name>_<version>.orig.tar.gz` (`git archive`),
   and its modules, vendored with that toolchain and checked against
   `go.sum`, become `<name>_<version>.orig-vendor.tar.xz`. Both are made
