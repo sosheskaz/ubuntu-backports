@@ -98,7 +98,14 @@ bpwork=$work
 message=No-change
 if ((MANIFEST_RUST_VENDOR)); then
 	bpwork=$work/vendored
-	"$repo_root/scripts/rust-vendor.sh" "$package" "$dsc" "$bpwork" "$series"
+	if ! "$repo_root/scripts/rust-vendor.sh" "$package" "$dsc" "$bpwork" "$series"; then
+		# The vendor tarball, if vendoring got that far, is what a notice
+		# review needs; build.yml uploads OUTDIR even when this fails.
+		for f in "$bpwork"/*.orig-rust-vendor.tar.xz; do
+			[[ -f $f ]] && cp -- "$f" "$outdir/" && log "kept $(basename "$f") in $outdir"
+		done
+		die "vendoring $src failed"
+	fi
 	dsc=$bpwork/$(basename "$dsc")
 	message=Vendored-crate
 fi

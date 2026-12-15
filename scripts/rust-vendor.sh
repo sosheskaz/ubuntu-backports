@@ -26,6 +26,7 @@ series=${4:-}
 (($# <= 4)) || die "$usage"
 cd "$(dirname "$0")/.."
 helper="$PWD/scripts/lib/rust_vendor.py"
+std_license_mk="$PWD/packaging/rust/rust-std-license.mk"
 
 manifest_load "packages/$package.env"
 ((MANIFEST_RUST_VENDOR)) || die "$package does not set RUST_VENDOR=1"
@@ -38,7 +39,10 @@ work=$(mktemp -d)
 # Build-Depends. dh-cargo-tools: dh-cargo-vendored-sources.
 tools=(xz-utils)
 if [[ $series == trixie ]]; then
-	tools+=(rustc/trixie-backports cargo/trixie-backports)
+	# Also the rust-src that rust-std-license.mk ships COPYRIGHT from: apt-get
+	# build-dep keeps Trixie's own 1.85 rather than choose the backport that
+	# meets the control's rust-src (>= MSRV), as it would for rustc.
+	tools+=(rustc/trixie-backports cargo/trixie-backports rust-src/trixie-backports)
 else
 	tools+=(cargo-vendor-filterer dh-cargo-tools)
 	if [[ -n $toolchain ]]; then
@@ -116,13 +120,22 @@ elif [[ $series != trixie ]]; then
 fi
 # Unpack the tarball that ships, not the directory it came from.
 tar -C "$tree" -xJf "$work/$vendor_tar"
-[[ -s $notices && -s $inventory ]] || die "$package: add the reviewed vendored copyright notices and inventory under packages/"
-python3 -I "$helper" add-copyright "$tree/rust-vendor" "$inventory" "$notices" "$tree/debian/copyright"
+# Left in OUTDIR before the notice checks, which fail whenever the crates
+# change: the review needs exactly these crates (README "Rust packages").
+cp -- "$work/$vendor_tar" "$outdir/"
+review="the crates to review are in $vendor_tar, which the build leaves with the source package"
+[[ -s $notices && -s $inventory ]] ||
+	die "$package: add the reviewed vendored copyright notices and inventory under packages/; $review"
+python3 -I "$helper" add-copyright "$tree/rust-vendor" "$inventory" "$notices" "$tree/debian/copyright" ||
+	die "$package: the vendored crates do not match the reviewed notices; $review"
 
+[[ ! -e $tree/debian/rust-std-license.mk ]] || die "$src $version already has debian/rust-std-license.mk"
+cp -- "$std_license_mk" "$tree/debian/"
 if [[ $series == trixie ]]; then
 	# Build in a copy using exactly the lockfile verified against upstream.
 	python3 -I "$helper" rewrite-control-trixie "$tree/debian/control" "$tree/rust-vendor" "$needed"
 	install -m 0755 "packages/$package/debian/trixie.rules" "$tree/debian/rules"
+	python3 -I "$helper" add-std-license "$tree/debian/rules"
 	install -m 0644 "$work/vendoring/Cargo.lock" "$tree/debian/Cargo.lock.vendored"
 else
 	(

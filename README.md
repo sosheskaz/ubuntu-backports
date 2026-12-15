@@ -245,12 +245,22 @@ Every vendored package must pass these checks:
   package's `<source>_<upstream>.orig-rust-vendor.tar.xz` (in
   `out/<package>-<series>/source/` after `mise run build:container <package>`,
   in the build job's `source-<package>-<series>` artifact, or on Launchpad
-  once uploaded) and run `python3 -I scripts/lib/rust_vendor.py
+  once uploaded; the first two keep it when the notice check fails) and run `python3 -I scripts/lib/rust_vendor.py
   copyright-inventory <dir>/rust-vendor`. The built `.deb` must ship the
   reviewed notices.
 - Each executable embeds its crate list ([cargo-auditable](https://github.com/rust-secure-code/cargo-auditable)),
   the package ships its `Cargo.lock` in `/usr/share/doc/<package>/`, and with
   `RUST_TOOLCHAIN` set, its `Static-Built-Using` field names that rustc.
+- rustc links the Rust standard library into every executable, so each
+  package with one also ships its notices in `/usr/share/doc/<package>/rust/`
+  ([`packaging/rust/rust-std-license.mk`](packaging/rust/rust-std-license.mk)):
+  `copyright`, the distribution's file from the toolchain's std package
+  (`libstd-rust-<version>-dev` on Ubuntu, `libstd-rust-dev` on Debian), with
+  the MIT terms and the crates linked into std; and upstream Rust's own
+  `COPYRIGHT`, with its notice, in `upstream/`, from the toolchain's Rust
+  source package (`rust-<version>-src` or `rust-src`), which the vendoring adds
+  to the build dependencies. The build fails if either is missing, or if the
+  two packages come from different Rust releases.
 
 What this means for the people installing these packages:
 

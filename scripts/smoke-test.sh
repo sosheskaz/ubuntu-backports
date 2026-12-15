@@ -6,8 +6,9 @@
 # Default check: every .deb has this series' package version, installs, and
 # dpkg reports it installed at that version. Vendored Rust packages
 # (RUST_VENDOR=1) must also embed their crate list in every executable and
-# ship the Cargo.lock they were built from. The recorded compiler must match
-# the Trixie build's rustc or the manifest's versioned Ubuntu toolchain. Go packages (SOURCE=go-release or go-upstream) must ship
+# ship the Cargo.lock they were built from and the Rust standard library's
+# license. The recorded compiler must match the Trixie build's rustc or the
+# manifest's versioned Ubuntu toolchain. Go packages (SOURCE=go-release or go-upstream) must ship
 # the Go runtime's license. If packages/PACKAGE.smoke.sh exists, it runs
 # afterwards with PACKAGE, UPSTREAM_VERSION (the upstream release's own
 # version string) and PACKAGE_VERSION set, and for SOURCE=debian-backport
@@ -58,6 +59,7 @@ if ((MANIFEST_RUST_VENDOR)); then
 	notice_bytes=$(wc -c <"$notices")
 	for deb in "${debs[@]}"; do
 		name=$(dpkg-deb --field "$deb" Package)
+		deb_executables=0
 		while read -r f; do
 			[[ -f $f && -x $f && ! -L $f ]] || continue
 			readelf --file-header -- "$f" >/dev/null 2>&1 || continue # not ELF
@@ -65,7 +67,7 @@ if ((MANIFEST_RUST_VENDOR)); then
 			[[ $(readelf --section-headers --wide -- "$f") == *' .dep-v0 '* ]] ||
 				die "$f ($name) has no .dep-v0 section: cargo-auditable did not embed its crate list"
 			log "$f: crate list embedded (cargo-auditable)"
-			executables=$((executables + 1))
+			executables=$((executables + 1)) deb_executables=$((deb_executables + 1))
 		done < <(dpkg -L "$name")
 		# dh-cargo installs the lockfile of a vendored build; dh_compress may gzip
 		# it. Read the .deb, not the filesystem: Ubuntu's container images can
@@ -75,6 +77,14 @@ if ((MANIFEST_RUST_VENDOR)); then
 		copyright="$contents/usr/share/doc/$name/copyright"
 		if [[ -f $copyright ]] && tail -c "$((notice_bytes))" "$copyright" | cmp -s "$notices" -; then
 			notices_shipped=1
+		fi
+		# Rust links its standard library into each executable; its MIT terms
+		# ask copies to carry its notices (packaging/rust/rust-std-license.mk).
+		if ((deb_executables)); then
+			f=usr/share/doc/$name/rust
+			(cd "$contents" && rust_std_license_check "$f") ||
+				die "$(basename "$deb") does not ship the Rust standard library's notices in /$f"
+			log "$(basename "$deb") ships the Rust standard library's notices in /$f: $(cd "$contents/$f" && echo * upstream/*)"
 		fi
 		for f in "usr/share/doc/$name/Cargo.lock" "usr/share/doc/$name/Cargo.lock.gz"; do
 			if [[ -f $contents/$f ]]; then

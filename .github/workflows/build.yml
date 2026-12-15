@@ -189,8 +189,10 @@ jobs:
       - name: Smoke test
         run: scripts/smoke-test.sh "$PACKAGE" out/debs
 
+      # Also after a failure: a failed Rust vendoring leaves the crates to
+      # review for the notices (README "Rust packages") in out/source/.
       - name: Upload source package for review
-        if: matrix.arch == 'amd64' && matrix.target.series != 'trixie'
+        if: ${{ !cancelled() && matrix.arch == 'amd64' && matrix.target.series != 'trixie' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: source-${{ matrix.target.package }}-${{ matrix.target.series }}

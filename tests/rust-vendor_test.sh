@@ -75,7 +75,8 @@ Build-Depends-Arch:
  rustc:native,
  libstd-rust-dev,
  rustc-1.97:native,
- cargo-1.97:native
+ cargo-1.97:native,
+ rust-1.97-src
 Maintainer: Debian Rust Maintainers <pkg-rust-maintainers@alioth-lists.debian.net>
 X-Cargo-Crate: foo
 XS-Vendored-Sources-Rust: clap@4.6.7, serde@1.0.228
@@ -102,6 +103,8 @@ export CARGO_NET_OFFLINE = true
 # Keep dh_clean out of the crates: their checksums cover Cargo.toml.orig.
 export DH_ALWAYS_EXCLUDE = rust-vendor/
 export UBUNTU_ENABLE_CARGO_AUDITABLE = 1
+# Each binary package ships the Rust standard library's notices.
+include debian/rust-std-license.mk
 # Compile with rustc-1.97: dh-cargo's cargo runs the first rustc on PATH.
 export PATH := /usr/lib/rust-1.97/bin:$(PATH)
 
@@ -120,6 +123,8 @@ example_without_a_toolchain_the_series_default_rustc_builds_it() {
 	helper rewrite-rules rules ''
 
 	assert_not_contains 'rustc-1.' "$(cat control)"
+	# Upstream Rust's notices come from the default toolchain's source.
+	assert_contains $' libstd-rust-dev,\n rust-src\n' "$(cat control)"$'\n'
 	assert_not_contains 'PATH' "$(cat rules)"
 	assert_contains 'export CARGO_VENDOR_DIR = rust-vendor' "$(cat rules)"
 }
@@ -133,7 +138,7 @@ example_system_libraries_that_vendored_sys_crates_link_are_added() {
 	# bundles and link it statically.
 	helper rewrite-control control 1.97 'pcre2-sys@0.2.10' 'libpcre2-dev pkgconf'
 
-	assert_contains $'Build-Depends-Arch:\n cargo:native,\n rustc:native,\n libstd-rust-dev,\n rustc-1.97:native,\n cargo-1.97:native,\n libpcre2-dev,\n pkgconf\nMaintainer:' "$(cat control)"
+	assert_contains $'Build-Depends-Arch:\n cargo:native,\n rustc:native,\n libstd-rust-dev,\n rustc-1.97:native,\n cargo-1.97:native,\n rust-1.97-src,\n libpcre2-dev,\n pkgconf\nMaintainer:' "$(cat control)"
 }
 
 example_vendoring_may_drop_locked_crates_but_never_add_one() {
@@ -437,7 +442,8 @@ Build-Depends:
  cargo-auditable
 Build-Depends-Arch:
  cargo:native,
- rustc:native
+ rustc:native,
+ rust-src
 Standards-Version: 4.7.2
 XS-Vendored-Sources-Rust: clap@4.6.7
 EOF
@@ -454,7 +460,7 @@ test_a_selected_toolchain_replaces_the_default_rustc_version_requirement() {
 	# rustc-1.97 brings its own compiler and std; vendoring already checked it
 	# against every crate's rust-version. cargo stays: the default one runs.
 	helper rewrite-control control 1.97 'clap@4.6.7'
-	assert_contains $'Build-Depends-Arch:\n cargo:native,\n rustc:native,\n libstd-rust-dev,\n rustc-1.97:native,\n cargo-1.97:native\n' "$(cat control)"$'\n'
+	assert_contains $'Build-Depends-Arch:\n cargo:native,\n rustc:native,\n libstd-rust-dev,\n rustc-1.97:native,\n cargo-1.97:native,\n rust-1.97-src\n' "$(cat control)"$'\n'
 
 	# Without one, the series' default rustc must meet Debian's requirement.
 	helper rewrite-control unversioned-toolchain '' 'clap@4.6.7'
@@ -477,7 +483,7 @@ test_added_build_dependencies_are_package_names_listed_once() {
 
 	# One already in any build dependency field is not added again.
 	helper rewrite-control control '' 'clap@4.6.7' 'pkgconf dh-sequence-cargo pkgconf'
-	assert_contains $' libstd-rust-dev,\n pkgconf\nMaintainer:' "$(cat control)"
+	assert_contains $' libstd-rust-dev,\n rust-src,\n pkgconf\nMaintainer:' "$(cat control)"
 	assert_eq 1 "$(grep -c 'dh-sequence-cargo' control)"
 }
 
@@ -492,6 +498,8 @@ test_trixie_uses_backports_compiler_and_auditable_vendored_crates() {
 	actual=$(cat control)
 	assert_contains 'rustc:native (>= 1.97)' "$actual"
 	assert_contains 'cargo:native (>= 1.97)' "$actual"
+	# Trixie's own rust-src is 1.85: rust-std-license.mk needs the backport's.
+	assert_contains 'rust-src (>= 1.97)' "$actual"
 	assert_contains 'cargo-auditable' "$actual"
 	assert_contains 'XS-Vendored-Sources-Rust: clap@4.6.7, serde@1.0.228' "$actual"
 	assert_contains "Static-Built-Using: \${cargo:Static-Built-Using}" "$actual"
@@ -523,7 +531,8 @@ Source: rust-foo
 Build-Depends:
  debhelper-compat (= 13),
  dh-sequence-cargo,
- cargo-auditable
+ cargo-auditable,
+ rust-src
 # about the next field
 Standards-Version: 4.7.2
 Rules-Requires-Root: no
@@ -549,6 +558,62 @@ test_only_debcargo_packages_are_rewritten() {
 	# Ours would be overridden or would override Debian's: needs a person.
 	printf '#!/usr/bin/make -f\nexport DH_ALWAYS_EXCLUDE = CVS\n%%:\n\tdh $@ --buildsystem cargo\n' >rules
 	assert_fails 'already sets DH_ALWAYS_EXCLUDE' helper rewrite-rules rules 1.97
+	printf '#!/usr/bin/make -f\n%%:\n\tdh $@ --buildsystem cargo\nexecute_after_dh_installdocs:\n\ttrue\n' >rules
+	assert_fails 'already defines execute_after_dh_installdocs' helper rewrite-rules rules 1.97
+	# GNU Make reads a target after leading spaces, and among several targets.
+	printf '#!/usr/bin/make -f\n%%:\n\tdh $@ --buildsystem cargo\n  execute_after_dh_installdocs:\n\ttrue\n' >rules
+	assert_fails 'already defines execute_after_dh_installdocs' helper rewrite-rules rules 1.97
+	printf '#!/usr/bin/make -f\n%%:\n\tdh $@ --buildsystem cargo\nexecute_after_dh_installman execute_after_dh_installdocs::\n\ttrue\n' >rules
+	assert_fails 'already defines execute_after_dh_installdocs' helper rewrite-rules rules 1.97
+	# Neither the -arch target, a variable of that name, nor a recipe is that rule.
+	printf '#!/usr/bin/make -f\n%%:\n\tdh $@ --buildsystem cargo\nexecute_after_dh_installdocs-arch:\n\techo execute_after_dh_installdocs: done\nexecute_after_dh_installdocs := x\n' >rules
+	helper rewrite-rules rules 1.97
+}
+
+test_trixie_rules_written_for_vendoring_ship_the_std_notices_too() {
+	new_scratch
+	mkdir debian
+	cp "$repo_root/packages/dust/debian/trixie.rules" debian/rules
+	cp "$repo_root/packaging/rust/rust-std-license.mk" debian/
+	helper add-std-license debian/rules
+	assert_eq "$(sed -n 1p "$repo_root/packages/dust/debian/trixie.rules")" "$(sed -n 1p debian/rules)"
+	assert_eq 'include debian/rust-std-license.mk' "$(sed -n 3p debian/rules)"
+	assert_eq "$(tail -n +2 "$repo_root/packages/dust/debian/trixie.rules")" "$(tail -n +4 debian/rules)"
+	# GNU Make finds the hook that dh runs after dh_installdocs.
+	assert_contains 'rust-std-license.mk: missing' "$(make -n -f debian/rules execute_after_dh_installdocs 2>&1)"
+	assert_fails 'already includes debian/rust-std-license.mk' helper add-std-license debian/rules
+	printf '#!/usr/bin/make -f\n%%:\n\tdh $@ --buildsystem=none\n  execute_after_dh_installdocs:\n\ttrue\n' >debian/rules
+	assert_fails 'already defines execute_after_dh_installdocs' helper add-std-license debian/rules
+}
+
+test_rusts_license_must_be_the_distributions_file_with_upstreams_notice() {
+	new_scratch
+	# What packaging/rust/rust-std-license.mk installs.
+	mkdir -p rust/upstream
+	printf '%s\n' 'Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/' 'Upstream-Name: rust' '' \
+		'Files: *' 'Copyright: 2012-2025 The Rust Project Developers (see AUTHORS.txt)' 'License: MIT or Apache-2.0' '' \
+		'License: MIT' ' Permission is hereby granted, free of charge, to any person obtaining a copy' >rust/copyright
+	printf 'Short version for non-lawyers:\n\nIt is Copyright (c) The Rust Project Contributors.\n' >rust/upstream/COPYRIGHT
+	std_license_check rust
+	# dh_compress gzips doc files over 4 KiB, except those named copyright.
+	gzip -n rust/upstream/COPYRIGHT
+	std_license_check rust
+
+	# Ubuntu's file alone credits "Developers", not upstream's notice.
+	mv rust/upstream/COPYRIGHT.gz COPYRIGHT.gz
+	assert_fails 'rust/upstream/COPYRIGHT: missing' std_license_check rust
+	printf 'It is Copyright (c) The Rust Project Developers.\n' >rust/upstream/COPYRIGHT
+	assert_fails "rust/upstream/COPYRIGHT: lacks upstream Rust's notice" std_license_check rust
+	rm rust/upstream/COPYRIGHT
+	mv COPYRIGHT.gz rust/upstream/COPYRIGHT.gz
+
+	# Upstream's notice needs the MIT terms beside it.
+	cp rust/copyright ubuntu
+	sed -i.orig '/^License: MIT$/,$d' rust/copyright
+	assert_fails 'rust/copyright: lacks the MIT terms' std_license_check rust
+	# Vendored crates' notices name the Rust Project and carry MIT terms too.
+	cp "$repo_root/packages/dust.vendor-copyright" rust/copyright
+	assert_fails "rust/copyright: not the distribution's copyright file for Rust" std_license_check rust
 }
 
 # --- Fixtures ----------------------------------------------------------------
@@ -704,6 +769,14 @@ ppa_publishes() { ppa_accepts "$1" "$2" && cp -- "$1" "fake/files/$2"; }
 
 # ubuntu_publishes TARBALL NAME: Ubuntu's primary archive has TARBALL as NAME.
 ubuntu_publishes() { cp -- "$1" "fake/primary/$2"; }
+
+std_license_check() {
+	(
+		# shellcheck source=scripts/lib/common.sh
+		. "$repo_root/scripts/lib/common.sh"
+		rust_std_license_check "$1"
+	)
+}
 
 reuse() {
 	(
