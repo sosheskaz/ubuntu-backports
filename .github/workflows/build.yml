@@ -64,6 +64,7 @@ jobs:
       count: ${{ steps.plan.outputs.count }}
       ubuntu_count: ${{ steps.plan.outputs.ubuntu_count }}
       trixie_count: ${{ steps.plan.outputs.trixie_count }}
+      publish_trixie: ${{ steps.plan.outputs.publish_trixie }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -90,17 +91,20 @@ jobs:
             *) if [[ -n $INPUT_PACKAGE ]]; then args=(--package "$INPUT_PACKAGE"); else args=(--all); fi ;;
           esac
           matrix=$(scripts/changed-packages.sh --with-image "${args[@]}")
-          # A newer main run can supersede a queued publication. Build the
-          # complete Debian snapshot whenever main is publishing.
-          if [[ $APT_PUBLISH_ENABLED == true && $REF == refs/heads/main && -z $INPUT_PACKAGE ]] &&
-            jq -e 'any(.include[]; .series == "trixie")' <<<"$matrix" >/dev/null; then
-            trixie=$(scripts/changed-packages.sh --with-image --all --trixie-only)
+          # Reconcile desired state on main even when this push selects no
+          # Trixie rows. A prior run can be replaced, and a withdrawal has no
+          # artifact of its own.
+          publish_trixie=false
+          if [[ $APT_PUBLISH_ENABLED == true && $REF == refs/heads/main && -z $INPUT_PACKAGE ]]; then
+            publish_trixie=true
+            trixie=$(scripts/changed-packages.sh --all --trixie-only --with-image)
             matrix=$(jq -c --argjson trixie "$trixie" '.include |= (map(select(.series != "trixie")) + $trixie.include)' <<<"$matrix")
           fi
           count=$(jq '.include | length' <<<"$matrix")
           {
             echo "matrix=$matrix"
             echo "count=$count"
+            echo "publish_trixie=$publish_trixie"
             echo "trixie_count=$(jq '[.include[] | select(.series == "trixie")] | length' <<<"$matrix")"
             echo "ubuntu_count=$(jq '[.include[] | select(.series != "trixie")] | length' <<<"$matrix")"
           } >>"$GITHUB_OUTPUT"
@@ -294,10 +298,11 @@ jobs:
       github.repository == 'sosheskaz/ubuntu-backports' &&
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.package)) &&
-      vars.APT_PUBLISH_ENABLED == 'true' &&
-      needs.plan.outputs.trixie_count != '0'
+      needs.plan.outputs.publish_trixie == 'true'
     permissions:
       actions: read
       contents: write
     # actionlint 1.7.12 only accepts the ./ form for same-repository workflows.
     uses: ./.github/workflows/trixie-publish.yml # zizmor: ignore[self-repository]
+    with:
+      has-artifacts: ${{ needs.plan.outputs.trixie_count != '0' }}

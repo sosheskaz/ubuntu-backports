@@ -426,9 +426,11 @@ upload relies on them.
 3. Set `APT_BOOTSTRAP=true` in that environment for the first deployment only.
    Set the repository variable `APT_PUBLISH_ENABLED=true`, then dispatch Build
    on `main` with the package input empty. Remove `APT_BOOTSTRAP` after the
-   first successful deployment.
+   first successful deployment. Every enabled main build reconciles the
+   complete Trixie package list, including withdrawals.
 4. Verify `apt update`, install, upgrade, and `apt source` on a fresh Debian 13
-   system. Retain the tagged releases backing the published package URLs.
+   system. Retain the tagged releases backing package URLs in the signed
+   publication catalog, including previously published paths.
 
 ## Launchpad setup
 

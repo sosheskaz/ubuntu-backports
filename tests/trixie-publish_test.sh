@@ -12,6 +12,7 @@ from unittest.mock import patch
 publisher = runpy.run_path("scripts/publish-trixie.py")
 release_files = publisher["release_files"]
 write_redirects = publisher["write_redirects"]
+read_state = publisher["read_state"]
 sha256 = publisher["sha256"]
 
 with tempfile.TemporaryDirectory() as directory:
@@ -54,13 +55,51 @@ with tempfile.TemporaryDirectory() as directory:
     assert f"/apt/pool/main/h/htop/{new.name} {new_url} 302" in redirects
     assert f"/apt/pool/main/h/htop/older.deb {prior_url} 302" in redirects
 
+    # Withdraw the package, then publish a new snapshot after its redirect expires.
+    retired_run = work / "retired-run"
+    retired_run.mkdir()
+    retired = release_files(output, previous | files, retired_run, "trixie-3-1", "sha")
+    assert retired == {}
+    write_redirects(output, retired, files)
+    assert f"/apt/pool/main/h/htop/{old.name} {prior_url} 302" in (
+        output / "_redirects"
+    ).read_text()
+    write_redirects(output, {}, retired)
+    assert (output / "_redirects").read_text() == ""
+
+    def saved_catalog(catalog):
+        state_dir = work / "state"
+        state_dir.mkdir(exist_ok=True)
+        release = state_dir / "InRelease"
+        release.write_bytes(b"signed release")
+        decoded = state_dir / "catalog.json"
+        decoded.write_text(json.dumps(catalog | {"release_sha256": sha256(release)}))
+        # Simulate retrieving and verifying the signed catalog without network or keys.
+        with patch.dict(
+            read_state.__globals__, fetch=lambda *args, **kwargs: True, run=lambda *args: None
+        ):
+            return read_state(state_dir, "https://example.invalid/apt", "signer", False)
+
+    assert saved_catalog({"files": files})["pool_history"] == files
+    state = saved_catalog({"files": retired, "pool_history": previous | files})
+    assert not state["files"]
+
+    pool.mkdir(parents=True)
+    old.write_bytes(b"published payload")
+    same_run = work / "same-run"
+    same_run.mkdir()
+    with patch.dict(release_files.__globals__, run=release_api):
+        reused = release_files(output, state["pool_history"], same_run, "trixie-4-1", "sha")
+    assert reused == previous
+
+    # A different payload cannot reclaim the same path, even generations later.
     pool.mkdir(parents=True)
     old.write_bytes(b"changed payload")
     next_run = work / "next-run"
     next_run.mkdir()
     try:
         with patch.dict(release_files.__globals__, run=release_api):
-            release_files(output, previous, next_run, "trixie-3-1", "sha")
+            release_files(output, state["pool_history"], next_run, "trixie-5-1", "sha")
     except ValueError as error:
         assert "would replace published bytes" in str(error), str(error)
     else:

@@ -76,7 +76,7 @@ def read_state(work, site, signer, bootstrap):
     if not fetch(f"{site}/catalog.asc", state, missing_ok=bootstrap):
         if fetch(f"{site}/dists/{SUITE}/InRelease", release, missing_ok=True):
             raise ValueError("the archive exists without signed publisher state")
-        return {"packages": {}, "files": {}, "by_hash": {}}
+        return {"packages": {}, "files": {}, "pool_history": {}, "by_hash": {}}
     clear = work / "catalog.json"
     run(
         "gpg",
@@ -94,6 +94,11 @@ def read_state(work, site, signer, bootstrap):
         raise ValueError(
             "previous catalog and InRelease belong to different deployments"
         )
+    # Legacy catalogs recorded just the active files. Start recording their
+    # known identities permanently once a new catalog is signed.
+    history = previous.setdefault("pool_history", previous["files"])
+    if any(history.get(path) != entry for path, entry in previous["files"].items()):
+        raise ValueError("active files disagree with published pool history")
     return previous
 
 
@@ -109,8 +114,10 @@ def packages_for_publish(inputs, expected, previous, import_dir):
     for name, source in expected.items():
         first = inputs / f"trixie-{name}-amd64"
         second = inputs / f"trixie-{name}-arm64"
-        if not first.exists() and not second.exists() and name in packages:
-            continue
+        if not first.is_dir() or not second.is_dir():
+            raise ValueError(
+                f"{name} is missing build artifacts for one or both architectures"
+            )
         (dsc,) = (first / "source").glob("*.dsc")
         version = field(dsc, "Version")
         if field(dsc, "Source") != source:
@@ -201,7 +208,8 @@ def build_archive(work, import_dir, output):
     config.write_text(json.dumps({"rootDir": str(work / "aptly")}))
     command = ("aptly", f"-config={config}")
     run(*command, "repo", "create", "trixie")
-    run(*command, "repo", "add", "trixie", str(import_dir))
+    if any(import_dir.iterdir()):
+        run(*command, "repo", "add", "trixie", str(import_dir))
     run(*command, "snapshot", "create", "trixie", "from", "repo", "trixie")
     run(
         *command,
@@ -235,19 +243,21 @@ def recover_previous_indexes(prior_paths, output, work, site):
         shutil.copyfile(staged, dest)
 
 
-def release_files(output, previous, work, tag, sha):
+def release_files(output, pool_history, work, tag, sha):
+    pool = output / "apt/pool"
+    if not pool.exists():
+        return {}
     files, new = {}, {}
     payloads = work / "payloads"
     payloads.mkdir()
-    pool = output / "apt/pool"
     for path in sorted(pool.rglob("*")):
         if not path.is_file():
             continue
         relative = path.relative_to(output / "apt").as_posix()
         check_path(POOL_PATH, relative)
         digest = sha256(path)
-        if relative in previous:
-            entry = previous[relative]
+        if relative in pool_history:
+            entry = pool_history[relative]
             if digest != entry["sha256"]:
                 raise ValueError(f"would replace published bytes at {relative}")
             files[relative] = entry
@@ -316,8 +326,8 @@ def main():
     key = os.environ["APT_SIGNING_FINGERPRINT"].upper()
     if not re.fullmatch(r"[A-F0-9]{40}", key) or not site.startswith("https://"):
         raise ValueError("the APT signer fingerprint and HTTPS site URL are required")
-    if not expected or not all(
-        PACKAGE.fullmatch(key) and PACKAGE.fullmatch(value)
+    if not isinstance(expected, dict) or not all(
+        PACKAGE.fullmatch(key) and isinstance(value, str) and PACKAGE.fullmatch(value)
         for key, value in expected.items()
     ):
         raise ValueError("invalid Trixie build plan")
@@ -335,6 +345,9 @@ def main():
     run("gpg", "--batch", "--list-secret-keys", key, capture=True)
     previous = read_state(work, site, key, os.getenv("APT_BOOTSTRAP") == "true")
     packages = packages_for_publish(inputs, expected, previous, imports)
+    if "release_sha256" in previous and packages == previous["packages"]:
+        print("The signed live archive already contains the desired package set.")
+        return
     recover_packages(previous, packages, imports, repo)
     build_archive(work, imports, output)
 
@@ -346,7 +359,7 @@ def main():
     if not by_hash:
         raise ValueError("aptly did not generate by-hash indexes")
     recover_previous_indexes(previous["by_hash"], output, work, site)
-    files = release_files(output, previous["files"], work, tag, sha)
+    files = release_files(output, previous["pool_history"], work, tag, sha)
     write_redirects(output, files, previous["files"])
 
     dist = output / "apt/dists" / SUITE
@@ -365,6 +378,7 @@ def main():
             {
                 "packages": packages,
                 "files": files,
+                "pool_history": previous["pool_history"] | files,
                 "by_hash": by_hash,
                 "release_sha256": sha256(dist / "InRelease"),
             },
