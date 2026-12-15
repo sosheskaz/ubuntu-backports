@@ -22,6 +22,10 @@ debsdir=$(abs_dir "${2:?$usage}")
 cd "$(dirname "$0")/.."
 manifest_load "packages/$package.env"
 # shellcheck source=/dev/null
+series=$(. /etc/os-release && printf '%s' "${VERSION_CODENAME:-}")
+manifest_targets "$series"
+require_series_container "$series"
+# shellcheck source=/dev/null
 series_ver=$(. /etc/os-release && printf '%s' "${VERSION_ID:-}")
 version=$(manifest_version "$series_ver")
 
@@ -92,6 +96,9 @@ fi
 # above: the container may skip /usr/share/doc when installing.
 if [[ $MANIFEST_SOURCE == go-release || $MANIFEST_SOURCE == go-upstream ]]; then
 	for deb in "${debs[@]}"; do
+		# The DBGSYM companion carries debug data, while the binary is in
+		# the main package. Both already passed the install check above.
+		[[ $(dpkg-deb --field "$deb" Auto-Built-Package) != debug-symbols ]] || continue
 		name=$(dpkg-deb --field "$deb" Package)
 		contents=$(mktemp -d)
 		dpkg-deb --extract "$deb" "$contents"

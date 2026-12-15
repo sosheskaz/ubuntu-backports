@@ -20,7 +20,14 @@ case ${1:?usage: setup-builder.sh build|upload} in
 # gnupg + dput-ng: the CI signing rehearsal (scripts/rehearse-upload.sh).
 # dput-ng, not classic dput: ubuntu-dev-tools depends on it and it conflicts
 # with dput, so the upload job uses it too and the rehearsal matches.
-build) pkgs=("${common[@]}" ubuntu-dev-tools devscripts dpkg-dev build-essential fakeroot debian-archive-keyring gnupg dput-ng) ;;
+build)
+	pkgs=("${common[@]}" devscripts dpkg-dev build-essential fakeroot debian-archive-keyring python3-debian gnupg)
+	if [[ $(sed -n 's/^VERSION_CODENAME=//p' /etc/os-release) == trixie ]]; then
+		pkgs+=(xz-utils)
+	else
+		pkgs+=(ubuntu-dev-tools dput-ng)
+	fi
+	;;
 upload) pkgs=("${common[@]}" devscripts gnupg dput-ng) ;;
 *) echo "unknown profile: $1" >&2 && exit 2 ;;
 esac
@@ -48,6 +55,16 @@ sudo=()
 # that authenticates the Debian source.
 "${sudo[@]}" env DEBIAN_FRONTEND=noninteractive apt-get update
 "${sudo[@]}" env DEBIAN_FRONTEND=noninteractive apt-get install "${apt_opts[@]}" -y --no-install-recommends "${pkgs[@]}"
+if [[ $1 == build && $(sed -n 's/^VERSION_CODENAME=//p' /etc/os-release) == trixie ]]; then
+	"${sudo[@]}" tee /etc/apt/sources.list.d/trixie-backports.sources >/dev/null <<'SOURCES'
+Types: deb
+URIs: https://deb.debian.org/debian
+Suites: trixie-backports
+Components: main
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+SOURCES
+	"${sudo[@]}" apt-get update --error-on=any
+fi
 if ((${#apt_opts[@]})); then
 	# Drop packages the archive no longer has, so the cache doesn't grow with
 	# every update.

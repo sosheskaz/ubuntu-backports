@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Build an unsigned Ubuntu source package for PACKAGE: a backport from Debian
+# Build an unsigned source package for PACKAGE: a backport from Debian
 # (SOURCE=debian-backport, here), a Go program's release
 # (SOURCE=go-release, build-source-go.sh), or a Go program's upstream tag
 # (SOURCE=go-upstream, build-source-go-upstream.sh).
 #
 # Usage: build-source.sh PACKAGE SERIES OUTDIR
 #
-# Runs as root inside a disposable ubuntu:SERIES container prepared with
+# Runs as root inside a disposable target distribution container prepared with
 # `setup-builder.sh build`. Writes the package's .dsc, tarballs, .buildinfo
 # and _source.changes to OUTDIR, and installs its build dependencies. For a
 # vendored Rust package (RUST_VENDOR=1) it first vendors the crates
@@ -42,7 +42,7 @@ src=$MANIFEST_SOURCE_PACKAGE
 ver=$MANIFEST_DEBIAN_VERSION
 suite=$MANIFEST_SUITE
 # Separate assignments: a failure nested in $(...) arguments would be ignored.
-series_ver=$(series_version "$series")
+series_ver=$(build_series_version "$series")
 expected=$(manifest_version "$series_ver")
 log "backporting $src $ver from Debian $suite to $series as $expected"
 
@@ -107,16 +107,25 @@ fi
 # is also the first sign of whether the package can build on $series at all.
 DEBIAN_FRONTEND=noninteractive apt-get build-dep -y "$dsc"
 
-# --release-pocket targets "$series" rather than "$series-backports" (PPAs
-# accept only the release pocket); --suffix keeps PR and upload builds
-# identical. stdin is closed so an unexpected prompt fails
-# instead of hanging. The changelog entry reads "$message backport to $series."
-backportpackage --dont-sign --release-pocket --suffix "$MANIFEST_PPA_SUFFIX" --message "$message" \
-	--destination "$series" --workdir "$bpwork" "$dsc" </dev/null
+if [[ $series == trixie ]]; then
+	tree="$bpwork/$src-$(upstream_version "$ver")"
+	dpkg-source -x "$dsc" "$tree"
+	(cd "$tree" &&
+		dch --newversion "$expected" --force-bad-version --distribution trixie --no-auto-nmu \
+			"$message backport to Debian Trixie." &&
+		dpkg-buildpackage --build=source --no-sign -sa) </dev/null
+else
+	# --release-pocket targets "$series" rather than "$series-backports" (PPAs
+	# accept only the release pocket); --suffix keeps PR and upload builds
+	# identical. stdin is closed so an unexpected prompt fails
+	# instead of hanging. The changelog entry reads "$message backport to $series."
+	backportpackage --dont-sign --release-pocket --suffix "$MANIFEST_PPA_SUFFIX" --message "$message" \
+		--destination "$series" --workdir "$bpwork" "$dsc" </dev/null
+fi
 
 changes="$bpwork/${src}_$(version_without_epoch "$expected")_source.changes"
 [[ -f $changes ]] ||
-	die "backportpackage did not produce $(basename "$changes"); has its version scheme changed? Files: $(ls "$bpwork")"
+	die "source build did not produce $(basename "$changes"); has its version scheme changed? Files: $(ls "$bpwork")"
 
 require_sorts_above_archive "$dsc" "$expected"
 collect_source_package "$changes" "$outdir"

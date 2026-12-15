@@ -53,6 +53,28 @@ example_each_target_names_the_ppa_it_uploads_to() {
 		"$(scripts/changed-packages.sh --all)"
 }
 
+example_dual_target_package_has_distinct_build_and_upload_plans() {
+	new_repo
+	add_manifest htop "resolute trixie"
+	commit "initial"
+
+	assert_eq '[["htop","resolute"],["htop","trixie"]]' \
+		"$(scripts/changed-packages.sh --package htop | jq -c '[.include[] | [.package,.series]]')"
+	assert_eq '["resolute"]' "$(scripts/changed-packages.sh --all --ubuntu-only | jq -c '[.include[].series]')"
+	assert_eq '["trixie"]' "$(scripts/changed-packages.sh --all --trixie-only | jq -c '[.include[].series]')"
+}
+
+example_build_matrix_uses_the_image_for_each_series() {
+	new_repo
+	add_manifest htop "resolute trixie questing"
+	commit "initial"
+
+	matrix=$(scripts/changed-packages.sh --package htop --with-image)
+	assert_eq '["ubuntu:resolute","debian:trixie","ubuntu:questing"]' \
+		"$(jq -c '[.include[].image | split("@")[0]]' <<<"$matrix")"
+	jq -e '[.include[0:2][].image] | all(test("@sha256:[a-f0-9]{64}$"))' <<<"$matrix" >/dev/null
+}
+
 # --- Diff edge cases ---------------------------------------------------------
 
 test_two_changed_manifests_build_both() {

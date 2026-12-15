@@ -28,7 +28,7 @@ require_series_container "$series"
 changelog_identity
 
 # Separate assignments: a failure nested in $(...) arguments would be ignored.
-series_ver=$(series_version "$series")
+series_ver=$(build_series_version "$series")
 version=$(manifest_version "$series_ver")
 upstream=$MANIFEST_UPSTREAM_VERSION
 log "packaging $MANIFEST_DEP_NAME $MANIFEST_UPSTREAM_TAG for $series as $package $version"

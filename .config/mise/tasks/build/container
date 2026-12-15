@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Build and smoke-test a package in an ubuntu:<series> container, as build.yml's build job does"
+#MISE description="Build and smoke-test a package in the target distribution container, as build.yml's build job does"
 # Usage: mise run build:container PACKAGE [SERIES]
 # SERIES defaults to the manifest's first. The source and binary packages are
 # copied to out/PACKAGE-SERIES/, also when a step fails.
@@ -8,6 +8,8 @@
 set -euo pipefail
 # shellcheck source=../../lib/container.sh
 . "$(dirname "$0")/../../lib/container.sh"
+# shellcheck source=../../../../scripts/lib/common.sh
+. scripts/lib/common.sh
 
 usage='usage: mise run build:container PACKAGE [SERIES]'
 package=${1:?$usage}
@@ -16,8 +18,10 @@ package=${1:?$usage}
 	echo "no manifest packages/$package.env" >&2
 	exit 2
 }
-series=${2:-$(sed -n 's/^SERIES="\{0,1\}\([^" ]*\).*/\1/p' "packages/$package.env" | head -n 1)}
-[[ $series =~ ^[a-z]+$ ]] || { echo "invalid series '$series'" >&2 && exit 2; }
+manifest_load "packages/$package.env"
+series=${2:-${MANIFEST_SERIES[0]}}
+manifest_targets "$series"
+image="$(target_distro "$series"):$series"
 runtime=$(container_runtime)
 
 out="out/$package-$series"
@@ -30,7 +34,7 @@ if [[ -n ${LP_USER:-} ]]; then env+=(-e "LP_USER=$LP_USER"); fi
 
 # As root in the stock image, like the build job; only out/ is mounted.
 git_files_tar |
-	"$runtime" run --rm -i "${env[@]}" -v "$PWD/$out:/out" "ubuntu:$series" bash -c '
+	"$runtime" run --rm -i "${env[@]}" -v "$PWD/$out:/out" "$image" bash -c '
 		mkdir /work && cd /work && tar -x --no-same-owner -f - || exit
 		rc=0
 		scripts/setup-builder.sh build &&
