@@ -488,8 +488,11 @@ def rewrite_control(
 
 
 def rewrite_control_trixie(control_path, vendor_dir, msrv):
-    # Version predicates make APT select the backports toolchain even on a fresh
-    # builder. Store the actual selected Rust source version in the binary later.
+    # apt-get build-dep keeps Trixie's own candidates (rustc and rust-src 1.85)
+    # and will not pick a backport to meet these predicates: the backports'
+    # rustc, cargo and rust-src satisfy them because rust-vendor.sh installs them
+    # in the same container first. A builder without them fails here instead of
+    # building with 1.85. The binary records the Rust source version it used.
     if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,2}", msrv):
         die(f"invalid minimum Rust version: {msrv}")
     if version_key(msrv) < version_key("1.97"):
