@@ -36,8 +36,8 @@ publishes the binaries.
 
 ## Using the Debian Trixie archive
 
-The Trixie archive carries all six packages on amd64 and arm64. It includes
-matching Debian source packages. Adding it at APT's default priority lets
+The Trixie archive carries htop, fzf, swys, healthchecksio-cli, du-dust, and
+Go 1.27 on amd64 and arm64. It includes matching Debian source packages. Adding it at APT's default priority lets
 newer versions of these packages be installed or upgraded automatically.
 
 After the first production publication, download the archive's public
