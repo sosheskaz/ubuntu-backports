@@ -6,8 +6,8 @@
 # Default check: every .deb has this series' package version, installs, and
 # dpkg reports it installed at that version. Vendored Rust packages
 # (RUST_VENDOR=1) must also embed their crate list in every executable and
-# ship the Cargo.lock they were built from, and RUST_TOOLCHAIN must be the
-# rustc that built them. Go packages (SOURCE=go-release or go-upstream) must ship
+# ship the Cargo.lock they were built from. The recorded compiler must match
+# the Trixie build's rustc or the manifest's versioned Ubuntu toolchain. Go packages (SOURCE=go-release or go-upstream) must ship
 # the Go runtime's license. If packages/PACKAGE.smoke.sh exists, it runs
 # afterwards with PACKAGE, UPSTREAM_VERSION (the upstream release's own
 # version string) and PACKAGE_VERSION set, and for SOURCE=debian-backport
@@ -48,6 +48,12 @@ done
 # What vendored mode promises the people installing these packages.
 if ((MANIFEST_RUST_VENDOR)); then
 	executables=0 lockfiles=0 toolchain_recorded=0 notices_shipped=0
+	rust_source=''
+	if [[ $series == trixie ]]; then
+		rust_source=$(dpkg-query -W -f='${source:Package} (= ${source:Version})' rustc)
+	elif [[ -n $MANIFEST_RUST_TOOLCHAIN ]]; then
+		rust_source="rustc-$MANIFEST_RUST_TOOLCHAIN (="
+	fi
 	notices="packages/$package.vendor-copyright"
 	notice_bytes=$(wc -c <"$notices")
 	for deb in "${debs[@]}"; do
@@ -76,8 +82,8 @@ if ((MANIFEST_RUST_VENDOR)); then
 				log "$(basename "$deb") ships /$f$([[ -e /$f ]] || echo ' (dpkg skipped it when installing here)')"
 			fi
 		done
-		# dh-cargo-built-using records the rustc it found on PATH.
-		if [[ -n $MANIFEST_RUST_TOOLCHAIN && $(dpkg-deb --field "$deb" Static-Built-Using) == *"rustc-$MANIFEST_RUST_TOOLCHAIN (="* ]]; then
+		# The Rust build records the compiler statically linked into the binary.
+		if [[ -n $rust_source && $(dpkg-deb --field "$deb" Static-Built-Using) == *"$rust_source"* ]]; then
 			toolchain_recorded=1
 		fi
 	done
@@ -87,8 +93,8 @@ if ((MANIFEST_RUST_VENDOR)); then
 		[[ ! -e /etc/dpkg/dpkg.cfg.d/excludes ]] || log "(this container's dpkg path excludes: $(grep -h '^path-' /etc/dpkg/dpkg.cfg.d/excludes | paste -sd' ' -))"
 		die "no package ships /usr/share/doc/<package>/Cargo.lock"
 	fi
-	[[ -z $MANIFEST_RUST_TOOLCHAIN ]] || ((toolchain_recorded)) ||
-		die "no package records rustc-$MANIFEST_RUST_TOOLCHAIN in Static-Built-Using; the build used another rustc"
+	[[ -z $rust_source ]] || ((toolchain_recorded)) ||
+		die "no package records $rust_source in Static-Built-Using"
 fi
 
 # A Go package's binary links the Go runtime statically, and Go's license asks

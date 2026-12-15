@@ -20,6 +20,8 @@ Usage: rust_vendor.py COMMAND ARGS...  (run with python3 -I)
       Replace the archive crate build dependencies with vendored ones, and
       add BUILD_DEPENDS (space-separated package names): the system
       libraries that vendored -sys crates link.
+  rewrite-control-trixie CONTROL VENDOR_DIR MSRV
+      Use vendored crates and the Trixie backports toolchain.
   rewrite-rules RULES TOOLCHAIN
       Point dh-cargo at rust-vendor/ and the chosen toolchain.
 
@@ -334,7 +336,9 @@ def format_relations(relations):
 PACKAGE_NAME_RE = re.compile(r"[a-z0-9][a-z0-9+.-]+")
 
 
-def rewrite_control(control_path, toolchain, vendored_sources, build_depends=""):
+def rewrite_control(
+    control_path, toolchain, vendored_sources, build_depends="", *, trixie_msrv=""
+):
     """Edit the source paragraph only; binary paragraphs stay as Debian wrote them."""
     extra = build_depends.split()
     for name in extra:
@@ -403,6 +407,13 @@ def rewrite_control(control_path, toolchain, vendored_sources, build_depends="")
             if any(n.startswith("librust-") for n in names):
                 removed.append(rel)
                 continue
+            if trixie_msrv and names in (
+                ["dh-sequence-cargo"],
+                ["cargo"],
+                ["rustc"],
+                ["libstd-rust-dev"],
+            ):
+                continue
             if toolchain and names in (["rustc"], ["libstd-rust-dev"]) and "(" in rel:
                 # rustc-<toolchain> brings the compiler and std this builds with,
                 # and vendoring checked it against every crate's rust-version; the
@@ -415,6 +426,8 @@ def rewrite_control(control_path, toolchain, vendored_sources, build_depends="")
         ]:
             # Ubuntu's cargo wrapper embeds the crate list in each binary.
             kept.append("cargo-auditable")
+        if lname == arch_field and trixie_msrv:
+            kept += [f"rustc:native (>= {trixie_msrv})", "cargo:native (>= 1.97)"]
         if lname == arch_field and toolchain:
             kept += [f"rustc-{toolchain}:native", f"cargo-{toolchain}:native"]
         if lname == arch_field:
@@ -438,6 +451,21 @@ def rewrite_control(control_path, toolchain, vendored_sources, build_depends="")
             f"rustc-{toolchain} meets these instead: {', '.join(relaxed)}",
             file=sys.stderr,
         )
+
+
+def rewrite_control_trixie(control_path, vendor_dir, msrv):
+    # Version predicates make APT select the backports toolchain even on a fresh
+    # builder. Store the actual selected Rust source version in the binary later.
+    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,2}", msrv):
+        die(f"invalid minimum Rust version: {msrv}")
+    if version_key(msrv) < version_key("1.97"):
+        msrv = "1.97"
+    vendored = sorted(
+        f"{name}@{version}" for _, name, version, _ in vendored_crates(vendor_dir)
+    )
+    if not vendored:
+        die("no vendored crate has code; vendoring failed")
+    rewrite_control(control_path, "", ", ".join(vendored), trixie_msrv=msrv)
 
 
 RULES_MARKER = "# ubuntu-backports: vendored Rust build"
@@ -493,6 +521,7 @@ COMMANDS = {
     "add-copyright": (add_copyright, 4),
     "msrv": (msrv, 2),
     "rewrite-control": (rewrite_control, (3, 4)),
+    "rewrite-control-trixie": (rewrite_control_trixie, 3),
     "rewrite-rules": (rewrite_rules, 2),
 }
 

@@ -481,6 +481,25 @@ test_added_build_dependencies_are_package_names_listed_once() {
 	assert_eq 1 "$(grep -c 'dh-sequence-cargo' control)"
 }
 
+test_trixie_uses_backports_compiler_and_auditable_vendored_crates() {
+	new_scratch
+	write_debcargo_control control
+	write_crate rust-vendor/clap 4.6.7 1.85
+	write_crate rust-vendor/serde 1.0.228 1.85
+	write_crate rust-vendor/windows-only 1.0.0 1.85 --stub
+
+	helper rewrite-control-trixie control rust-vendor 1.85
+	actual=$(cat control)
+	assert_contains 'rustc:native (>= 1.97)' "$actual"
+	assert_contains 'cargo:native (>= 1.97)' "$actual"
+	assert_contains 'cargo-auditable' "$actual"
+	assert_contains 'XS-Vendored-Sources-Rust: clap@4.6.7, serde@1.0.228' "$actual"
+	assert_contains "Static-Built-Using: \${cargo:Static-Built-Using}" "$actual"
+	assert_not_contains dh-sequence-cargo "$actual"
+	assert_not_contains libstd-rust-dev "$actual"
+	assert_not_contains librust- "$actual"
+}
+
 test_control_comments_between_continuation_lines_are_read_as_dpkg_does() {
 	new_scratch
 	# Policy 5.2: comment lines may appear even between continuation lines.
