@@ -80,7 +80,7 @@ jobs:
             push) args=(--base "$PUSH_BEFORE" "${pipeline[@]}") ;;
             *) if [[ -n $INPUT_PACKAGE ]]; then args=(--package "$INPUT_PACKAGE"); else args=(--all); fi ;;
           esac
-          matrix=$(scripts/changed-packages.sh "${args[@]}")
+          matrix=$(scripts/changed-packages.sh --with-image "${args[@]}")
           count=$(jq '.include | length' <<<"$matrix")
           {
             echo "matrix=$matrix"
@@ -107,10 +107,7 @@ jobs:
     # Go's ThreadSanitizer tests must be able to turn off ASLR on some runners.
     # Grant the seccomp exception only to the Go toolchain builds.
     container:
-      image: >-
-        ${{ matrix.target.series == 'trixie' &&
-            'debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2' ||
-            'ubuntu:resolute@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd' }}
+      image: ${{ matrix.target.image }}
       options: --init ${{ startsWith(matrix.target.package, 'golang-') && '--security-opt seccomp=unconfined' || '' }}
     permissions:
       contents: read

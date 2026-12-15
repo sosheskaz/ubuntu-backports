@@ -14,6 +14,7 @@
 #   changed-packages.sh --all
 #   changed-packages.sh --package NAME
 # Add --ubuntu-only for Launchpad jobs or --trixie-only for Debian builds.
+# --with-image also emits the selected build container image.
 set -euo pipefail
 
 repo_root=$(git rev-parse --show-toplevel)
@@ -21,10 +22,11 @@ cd "$repo_root"
 # shellcheck source=scripts/lib/common.sh
 . scripts/lib/common.sh
 
-mode='' base='' head=HEAD package='' target_filter=''
+mode='' base='' head=HEAD package='' target_filter='' with_image=false
 rebuild_all_on=()
 while (($#)); do
 	case $1 in
+	--with-image) with_image=true ;;
 	--ubuntu-only) target_filter=ubuntu ;;
 	--trixie-only) target_filter=debian ;;
 	--all) mode='all' ;;
@@ -95,10 +97,20 @@ for name in "${names[@]}"; do
 	manifest_load "packages/$name.env"
 	for series in "${MANIFEST_SERIES[@]}"; do
 		[[ -z $target_filter || $(target_distro "$series") == "$target_filter" ]] || continue
-		entries+=("$name" "$series" "$MANIFEST_PPA")
+		image=''
+		if [[ $with_image == true ]]; then
+			case $series in
+			trixie) image=debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2 ;;
+			resolute) image=ubuntu:resolute@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd ;;
+			*) image="ubuntu:$series" ;;
+			esac
+		fi
+		entries+=("$name" "$series" "$MANIFEST_PPA" "$image")
 	done
 done
 
-jq -cn '$ARGS.positional as $a
-	| {include: [range(0; $a | length; 3) | {package: $a[.], series: $a[. + 1], ppa: $a[. + 2]}]}' \
+jq -cn --argjson with_image "$with_image" '$ARGS.positional as $a
+	| {include: [range(0; $a | length; 4)
+		| {package: $a[.], series: $a[. + 1], ppa: $a[. + 2]}
+		  + (if $with_image then {image: $a[. + 3]} else {} end)]}' \
 	--args "${entries[@]}"
