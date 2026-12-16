@@ -50,6 +50,7 @@ work=$(mktemp -d "${PKG_BUILD_ROOT:-/var/tmp}/bsd-backports.XXXXXXXX")
 ports="$work/ports"
 etc="$work/etc"
 cache="$work/distfiles"
+jail="$work/jail"
 mkdir -p "$etc/poudriere.d" "$cache"
 df -h "$work"
 poudriere_cmd=(poudriere -e "$etc")
@@ -116,10 +117,12 @@ if [[ $channel == opnsense ]]; then
 	# omitting build-only documentation and non-target WASM toolchains.
 	printf '%s\n' 'PKG_ORIGIN=opnsense/pkg' 'lang_rust_UNSET+=DOCS SOURCES WASM' >>"$etc/poudriere.d/make.conf"
 	package_repository=https://pkg.opnsense.org/FreeBSD:15:amd64/26.7/latest
+	repo_fingerprints=/usr/share/keys/pkg-opnsense
 else
 	ports_checkout freebsd/freebsd-ports "$FREEBSD_PORTS" "$ports"
 	jail_method=http
 	package_repository=https://pkg.freebsd.org/FreeBSD:15:amd64/quarterly
+	repo_fingerprints=/usr/share/keys/pkg
 fi
 
 cat >>"$etc/poudriere.d/make.conf" <<'CONF'
@@ -138,12 +141,40 @@ jq -r '.[].origin' <<<"$entries" >"$work/origins"
 # Include the standard pkg port as a transitive dependency only. The curated
 # output below never contains pkg itself or any other dependency packages.
 "${poudriere_cmd[@]}" ports -c -p archive -m null -M "$ports"
-"${poudriere_cmd[@]}" jail -c -j backports -v 15.1-RELEASE -a amd64 -m "$jail_method"
+"${poudriere_cmd[@]}" jail -c -j backports -v 15.1-RELEASE -a amd64 -m "$jail_method" -M "$jail"
 jail_created=true
+
+if [[ $channel == opnsense ]]; then
+	mkdir -p "$jail$repo_fingerprints/trusted" "$jail$repo_fingerprints/revoked"
+	install -m 0644 "$packaging/fingerprints/pkg.opnsense.org.20260608" "$jail$repo_fingerprints/trusted/"
+fi
+[[ -d $jail$repo_fingerprints/trusted && -d $jail$repo_fingerprints/revoked ]] || die 'missing native repository fingerprints'
+
+# Both the base pkg bootstrap and pkg-static read this directory after
+# Poudriere's generated /etc/pkg config. Keep the unsigned generated URL local
+# and unusable so missing this override can only fall back to source builds.
+mkdir -p "$jail/usr/local/etc/pkg/repos"
+cat >"$jail/usr/local/etc/pkg/repos/backports-dependencies.conf" <<CONF
+FreeBSD: { enabled: false }
+FreeBSD-kmods: { enabled: false }
+FreeBSD-ports: { enabled: false }
+FreeBSD-ports-kmods: { enabled: false }
+FreeBSD-base: { enabled: false }
+pkgbase: { enabled: false }
+
+Poudriere: {
+	url: "$package_repository",
+	mirror_type: "none",
+	signature_type: "fingerprints",
+	fingerprints: "$repo_fingerprints",
+	enabled: true
+}
+CONF
 # Poudriere checks ABI, version, options and dependencies before reusing a
 # package. Dependencies missing from the native repository build locally.
 # The signing workflow builds the catalog later from only the published packages.
-env SOURCE_DATE_EPOCH=1797292800 "${poudriere_cmd[@]}" bulk -N -b "$package_repository" -j backports -p archive -f "$work/origins"
+printf 'Checking for matching signed dependencies from %s\n' "$package_repository"
+env SOURCE_DATE_EPOCH=1797292800 "${poudriere_cmd[@]}" bulk -N -b file:///nonexistent -j backports -p archive -f "$work/origins"
 
 # Use a sibling staging directory so incomplete results cannot be uploaded.
 staging=$(mktemp -d "$(dirname "$output")/.pkg-build.XXXXXXXX")
