@@ -50,10 +50,36 @@ fi
 
 sudo=()
 ((EUID == 0)) || sudo=(sudo)
+
+update_build_indexes() {
+	local output status delay
+	local -a refresh=()
+	for delay in 5 15 30; do
+		if output=$("${sudo[@]}" env LC_ALL=C DEBIAN_FRONTEND=noninteractive \
+			apt-get update "${refresh[@]}" 2>&1); then
+			printf '%s\n' "$output"
+			return
+		else
+			status=$?
+		fi
+		printf '%s\n' "$output" >&2
+		[[ $output == *'Mirror sync in progress?'* ]] || return "$status"
+		printf 'Retrying the APT index refresh in %s seconds.\n' "$delay" >&2
+		# Ask HTTP caches for fresh metadata and indexes. APT still verifies both.
+		refresh=(-o Acquire::http::No-Cache=true)
+		sleep "$delay"
+	done
+	"${sudo[@]}" env LC_ALL=C DEBIAN_FRONTEND=noninteractive apt-get update "${refresh[@]}"
+}
+
 # No --error-on=any here: hosted runners carry third-party apt sources whose
 # transient failures don't matter. build-source.sh applies it to the update
 # that authenticates the Debian source.
-"${sudo[@]}" env DEBIAN_FRONTEND=noninteractive apt-get update
+if [[ $1 == build ]]; then
+	update_build_indexes
+else
+	"${sudo[@]}" env DEBIAN_FRONTEND=noninteractive apt-get update
+fi
 "${sudo[@]}" env DEBIAN_FRONTEND=noninteractive apt-get install "${apt_opts[@]}" -y --no-install-recommends "${pkgs[@]}"
 if [[ $1 == build && $(sed -n 's/^VERSION_CODENAME=//p' /etc/os-release) == trixie ]]; then
 	"${sudo[@]}" tee /etc/apt/sources.list.d/trixie-backports.sources >/dev/null <<'SOURCES'
