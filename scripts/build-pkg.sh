@@ -55,8 +55,18 @@ df -h "$work"
 poudriere_cmd=(poudriere -e "$etc")
 jail_created=false
 cleanup() {
-	local result=$?
+	local result=$? log count=0
 	trap - EXIT
+	if ((result != 0)); then
+		# The hosted guest is discarded on failure. Copy the useful part of
+		# each failing port's log into the workflow log before jail cleanup.
+		for log in "$work"/poudriere/data/logs/bulk/backports-archive/latest/logs/errors/*.log; do
+			[[ -r $log ]] || continue
+			printf '\nFailed port %s (last 80 lines)\n' "${log##*/}" >&2
+			tail -n 80 "$log" >&2
+			((++count < 5)) || break
+		done
+	fi
 	if [[ $jail_created == true ]] && ! "${poudriere_cmd[@]}" jail -d -j backports; then
 		printf 'Could not remove build jail. Workspace kept at %s\n' "$work" >&2
 		exit 1
