@@ -6,13 +6,21 @@ cd "$(dirname "$0")/.."
 # shellcheck source=scripts/lib/common.sh
 . scripts/lib/common.sh
 
+hash_overlay_files() {
+	find "$@" -type f -print |
+		LC_ALL=C sort -u |
+		while IFS= read -r file; do
+			shasum -a 256 "$file"
+		done
+}
+
 # Each receipt binds the package to its upstream inputs, shared builder, and
 # the port overlay used for this origin. An unrelated port update can reuse
 # the canonical bytes already published for this one.
 build_inputs() {
 	local id=$1 origin=$2 file dir
 	local overlays=()
-	for dir in packaging/pkg/ports/Mk packaging/pkg/ports/lang/rust-bin "packaging/pkg/ports/$origin"; do
+	for dir in packaging/pkg/ports/Mk "packaging/pkg/ports/$origin"; do
 		[[ ! -d $dir ]] || overlays+=("$dir")
 	done
 	git ls-files --cached --others --exclude-standard -- \
@@ -29,15 +37,13 @@ build_inputs() {
 		awk -v id="$id" '$1 !~ /^#/ && $2 == id' packaging/pkg/port-overrides.tsv
 	fi
 	(("${#overlays[@]}" > 0)) || return 0
-	find "${overlays[@]}" -type f -print |
-		LC_ALL=C sort -u |
-		while IFS= read -r file; do
-			shasum -a 256 "$file"
-		done
+	hash_overlay_files "${overlays[@]}"
 }
 
 packages() {
-	local id origin name revision sources_required extra upstream version path row inputs digest
+	local id origin name revision sources_required extra upstream version path row inputs digest opnsense_digest
+	local rust_compiler_inputs
+	rust_compiler_inputs=$(hash_overlay_files packaging/pkg/ports/lang/rust-bin)
 	local ids=() have=' '
 	local native_name='^[a-z0-9][a-z0-9.-]+$' native_origin='^[a-z0-9-]+/[a-z0-9][a-z0-9.-]+$'
 	while read -r id origin name revision sources_required extra; do
@@ -59,13 +65,19 @@ packages() {
 			--arg source "$MANIFEST_SOURCE" --arg repo "$MANIFEST_DEP_NAME" \
 			--arg tag "$MANIFEST_UPSTREAM_TAG" --arg commit "$MANIFEST_UPSTREAM_COMMIT" \
 			--arg sha256 "$MANIFEST_SOURCE_SHA256" \
+			--argjson rust_vendor "$MANIFEST_RUST_VENDOR" \
 			--argjson sources_required "$sources_required" \
 			'{id:$id,name:$name,origin:$origin,upstream:$upstream,version:$version,
 			 revision:$revision,source:$source,repo:$repo,tag:$tag,commit:$commit,sha256:$sha256,
-			 sources_required:$sources_required}')
+			 sources_required:$sources_required, uses_rust:($rust_vendor == 1)}')
 		inputs=$(build_inputs "$id" "$origin")
 		digest=$(printf '%s\n' "$row" "$inputs" | shasum -a 256)
-		jq -c --arg digest "${digest%% *}" '. + {input_digest:$digest}' <<<"$row"
+		opnsense_digest=$digest
+		if ((MANIFEST_RUST_VENDOR)); then
+			opnsense_digest=$(printf '%s\n' "$row" "$inputs" "$rust_compiler_inputs" | shasum -a 256)
+		fi
+		jq -c --arg digest "${digest%% *}" --arg opnsense_digest "${opnsense_digest%% *}" \
+			'. + {input_digest:$digest, opnsense_input_digest:$opnsense_digest}' <<<"$row"
 	done < packaging/pkg/packages.tsv
 
 	(("${#ids[@]}" > 0)) || die 'the BSD package plan is empty'
@@ -83,7 +95,10 @@ packages | jq -es '
 	| {channels: [
 		{id:"freebsd", path:"pkg/freebsd/FreeBSD:15:amd64", prefix:"pkg-freebsd-amd64"},
 		{id:"opnsense", path:"pkg/opnsense/26.7/FreeBSD:15:amd64", prefix:"pkg-opnsense26.7-amd64"}
-	] | map(.prefix as $prefix
-		| .packages = ($packages | map(. + {release_tag: ([$prefix,.name,.version] | join("-"))}))
+	] | map(.prefix as $prefix | .id as $channel
+		| .packages = ($packages | map(
+			if $channel == "opnsense" then .input_digest = .opnsense_input_digest else . end
+			| del(.opnsense_input_digest)
+			| . + {release_tag: ([$prefix,.name,.version] | join("-"))}))
 		| del(.prefix))}
 '

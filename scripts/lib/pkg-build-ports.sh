@@ -134,17 +134,17 @@ collect_port() {
 	cp "$package" "$staging/packages/$id/"
 
 	if jq -e '.sources_required' <<<"$entry" >/dev/null; then
-		collect_sources "$id" "$name" "$version" "$origin"
+		collect_sources "$id" "$name" "$version" "$origin" "$(jq -r '.uses_rust' <<<"$entry")"
 	fi
 }
 
 collect_sources() {
-	local id=$1 name=$2 version=$3 origin=$4 source_dir distfile
+	local id=$1 name=$2 version=$3 origin=$4 uses_rust=$5 source_dir distfile
 	source_dir="$work/corresponding-source/$id"
 	mkdir -p "$source_dir/distfiles" "$source_dir/ports/Mk" "$source_dir/ports/$origin" "$staging/sources/$id"
 	cp -R "$ports/$origin/." "$source_dir/ports/$origin"
 	cp "$ports/Mk/sosheskaz-notices.mk" "$source_dir/ports/Mk/"
-	if [[ $channel == opnsense ]]; then
+	if [[ $channel == opnsense && $uses_rust == true ]]; then
 		# The included make.conf selects this build-only compiler port.
 		mkdir -p "$source_dir/ports/lang"
 		cp -R "$ports/lang/rust-bin" "$source_dir/ports/lang/"

@@ -115,6 +115,7 @@ if [[ $channel == opnsense ]]; then
 	jail_method="tar=$work/base.txz"
 	# The OPNsense mirror has no Rust package. Use the pinned FreeBSD compiler
 	# to build the Rust ports inside the OPNsense jail.
+	rm -rf "$ports/lang/rust-bin"
 	cp -R "$overlay/lang/rust-bin" "$ports/lang/"
 	printf '%s\n' 'PKG_ORIGIN=opnsense/pkg' 'DEFAULT_VERSIONS+=rust=rust-bin' >>"$etc/poudriere.d/make.conf"
 	package_repository=https://pkg.opnsense.org/FreeBSD:15:amd64/26.7/latest
