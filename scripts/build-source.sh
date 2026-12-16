@@ -26,6 +26,7 @@ package=${1:?$usage}
 series=${2:?$usage}
 outdir=$(abs_dir "${3:?$usage}" --create)
 cd "$(dirname "$0")/.."
+repo=$PWD
 
 manifest_load "packages/$package.env"
 manifest_targets "$series"
@@ -114,12 +115,20 @@ if [[ $series == trixie && $package == golang-1.27 ]]; then
 fi
 DEBIAN_FRONTEND=noninteractive apt-get build-dep -y "$dsc"
 
-if [[ $series == trixie ]]; then
+if [[ $series == trixie || $package == golang-1.27 ]]; then
 	tree="$bpwork/$src-$(upstream_version "$ver")"
 	dpkg-source -x "$dsc" "$tree"
+	changelog="$message backport to Debian Trixie."
+	if [[ $package == golang-1.27 ]]; then
+		# Add the test fix to the source package so Launchpad applies it too.
+		go_patch=test-issue43124-use-in-memory-packages.patch
+		patches="$tree/debian/patches"
+		install -m 644 "$repo/packages/golang-1.27/debian/patches/$go_patch" "$patches/$go_patch"
+		printf '%s\n' "$go_patch" >>"$patches/series"
+		changelog='Isolate the compiler diagnostic test from the Go build cache.'
+	fi
 	(cd "$tree" &&
-		dch --newversion "$expected" --force-bad-version --distribution trixie --no-auto-nmu \
-			"$message backport to Debian Trixie." &&
+		dch --newversion "$expected" --force-bad-version --distribution "$series" --no-auto-nmu "$changelog" &&
 		dpkg-buildpackage --build=source --no-sign -sa) </dev/null
 else
 	# --release-pocket targets "$series" rather than "$series-backports" (PPAs

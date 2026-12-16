@@ -192,12 +192,11 @@ SERIES="resolute"
 Open a pull request. CI builds and smoke-tests the new package, and merging
 uploads it. Nothing else needs to change.
 
-Debian's packaging is used unmodified, except that Rust packages can opt in to
-building from vendored crates (below). A Go program whose Debian packaging
-can't be backported at all can instead be built from its upstream releases
-([below](#go-programs-from-upstream)). If a package doesn't build on the
-target series, the pull request fails; fixing it needs a decision about
-carrying patches, which this repository doesn't do yet.
+Backports start from Debian's packaging. Rust packages can opt in to building
+from vendored crates (below), and a package can carry a source patch, as with
+the Go compiler diagnostic test. A Go program whose Debian packaging can't
+be backported can instead be built from its upstream releases
+([below](#go-programs-from-upstream)).
 
 ## Rust packages
 
