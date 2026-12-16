@@ -99,7 +99,10 @@ bulk_args=()
 if [[ $channel == opnsense ]]; then
 	ports_checkout opnsense/ports "$OPNSENSE_PORTS" "$ports"
 	ports_checkout opnsense/tools "$OPNSENSE_TOOLS" "$work/tools"
-	make -s -C "$work/tools" make.conf ROOTDIR="$work" SETTINGS=26.7 SRCDIR=/usr/src >"$etc/poudriere.d/make.conf"
+	# Poudriere prepares /wrkdirs for unprivileged extraction. The appliance
+	# tools' stand-alone WRKDIRPREFIX would send extraction to /usr/obj.
+	make -s -C "$work/tools" make.conf ROOTDIR="$work" SETTINGS=26.7 SRCDIR=/usr/src |
+		sed -E '/^WRKDIRPREFIX[[:space:]]*=/d' >"$etc/poudriere.d/make.conf"
 	# The OPNsense base and ports defaults keep the app packages compatible
 	# with the appliance's base and native library options.
 	fetch_https "https://pkg.opnsense.org/FreeBSD:15:amd64/26.7/sets/base-26.7.11-amd64.txz" "$work/base.txz"
