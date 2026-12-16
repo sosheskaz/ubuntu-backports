@@ -95,13 +95,17 @@ openssl genrsa -out "$work/wrong.key" 2048 2>/dev/null
 openssl rsa -in "$work/wrong.key" -pubout -out "$work/wrong.pub" 2>/dev/null
 rm "$work/wrong.key"
 write_archive_config "$work/wrong-repo" "$work/wrong.pub"
-if pkg -R "$work/wrong-repo" -o PKG_DBDIR="$work/wrong-db" update -f -r "$repo" > "$work/wrong.log" 2>&1; then
-	fail "pkg accepted a catalog under the wrong public key"
-fi
+wrong_client() { pkg -R "$work/wrong-repo" -o PKG_DBDIR="$work/wrong-db" "$@"; }
+# After a signature failure pkg can report success when the fallback archive
+# has the same timestamp. Verify the error and what the client can query.
+wrong_client update -f -r "$repo" > "$work/wrong.log" 2>&1 || :
 grep -qi 'invalid signature' "$work/wrong.log" || {
 	cat "$work/wrong.log" >&2
-	fail "wrong-key update failed before reaching signature verification"
+	fail "wrong-key update did not report a signature verification failure"
 }
+wrong_client rquery -U -r "$repo" -a '%n' > "$work/wrong-catalog" 2>> "$work/wrong.log" || :
+[ ! -s "$work/wrong-catalog" ] || fail "pkg loaded a catalog under the wrong public key"
+printf 'The wrong public key left no queryable packages in %s.\n' "$repo"
 
 client update -f -r "$official"
 client rquery -U -a '%R' > "$work/default-queries"
