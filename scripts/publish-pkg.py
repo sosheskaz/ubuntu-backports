@@ -2,6 +2,7 @@
 """Prepare the complete BSD catalog input and publish its versioned payloads."""
 
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -23,7 +24,9 @@ NAME = re.compile(r"[a-z0-9][a-z0-9-]*(?:[.][a-z0-9-]+)*")
 VERSION = re.compile(r"[0-9][A-Za-z0-9]*(?:[._][A-Za-z0-9]+)*")
 ASSET = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,200}")
 DIGEST = re.compile(r"[a-f0-9]{64}")
-RECEIPT_FILES = ("pkg-receipt.json", "pkg-receipt.sig", "pkg-receipt.pub")
+RELEASES = f"repos/{REPOSITORY}/releases"
+RECEIPT = "pkg-receipt.json"
+RECEIPT_LIMIT = 1024**2
 
 
 @dataclass(frozen=True)
@@ -44,11 +47,27 @@ class PackageRelease:
     input_digest: str
     assets: dict[str, Payload]
 
-    def receipt(self):
-        return {
-            "input_digest": self.input_digest,
-            "assets": {name: payload.digest for name, payload in self.assets.items()},
-        }
+    def digests(self):
+        return {name: payload.digest for name, payload in self.assets.items()}
+
+
+@dataclass(frozen=True)
+class PackagePlan:
+    channel: str
+    path: str
+    id: str
+    name: str
+    version: str
+    input_digest: str
+    sources_required: bool
+
+    @property
+    def filename(self):
+        return f"{self.name}-{self.version}.pkg"
+
+    @property
+    def asset_name(self):
+        return f"{self.name}.pkg"
 
 
 def child_names(directory):
@@ -75,35 +94,19 @@ def copy_file(source, destination):
     return Payload.from_file(destination)
 
 
-def stage_packages(plan, artifacts, site, sources):
-    """Validate the full artifact set before creating any public release."""
+def read_plan(plan):
     channels = plan["channels"]
     if len(channels) != len(CHANNELS) or {c["id"] for c in channels} != CHANNELS.keys():
         raise ValueError("expected one plan for each BSD channel")
-    require_names(artifacts, CHANNELS.keys())
-    staged = {}
+    packages = {}
     for channel in channels:
         channel_id = channel["id"]
         path, tag_platform = CHANNELS[channel_id]
         if channel["path"] != path or not channel["packages"]:
             raise ValueError(f"invalid or empty channel: {channel_id}")
-        inputs = artifacts / channel_id
-        found = child_names(inputs)
-        if "packages" not in found or found - {"packages", "sources"}:
-            raise ValueError(f"invalid artifact tree: {inputs}")
-        packages = channel["packages"]
-        ids = {package["id"] for package in packages}
-        if len(ids) != len(packages) or len({p["name"] for p in packages}) != len(
-            packages
-        ):
-            raise ValueError(f"duplicate package in {channel_id}")
-        require_names(inputs / "packages", ids)
-        source_ids = child_names(inputs / "sources") if "sources" in found else set()
-        if source_ids - ids:
-            raise ValueError(
-                f"unexpected corresponding sources in {channel_id}: {source_ids - ids}"
-            )
-        for package in packages:
+        ids = set()
+        names = set()
+        for package in channel["packages"]:
             package_id, name, version = (
                 package[key] for key in ("id", "name", "version")
             )
@@ -120,43 +123,84 @@ def stage_packages(plan, artifacts, site, sources):
                 raise ValueError(
                     f"unexpected release tag for {channel_id}/{package_id}"
                 )
-            binary = inputs / "packages" / package_id
-            filename = f"{name}-{version}.pkg"
-            require_names(binary, {filename})
-            asset = f"{name}.pkg"
-            payloads = {
-                asset: copy_file(binary / filename, site / path / "All" / tag / asset)
-            }
-            source_dir = inputs / "sources" / package_id
-            source_names = (
-                child_names(source_dir) if package_id in source_ids else set()
-            )
-            if len(source_names) > 999:
-                raise ValueError(f"too many GitHub release assets for {tag}")
-            if package.get("sources_required", False) and not source_names:
-                raise ValueError(
-                    f"missing corresponding sources for {channel_id}/{package_id}"
-                )
-            for source in sorted(source_names):
-                if not ASSET.fullmatch(source):
-                    raise ValueError(f"invalid source asset name: {source}")
-                source_asset = f"source-{source}"
-                payloads[source_asset] = copy_file(
-                    source_dir / source, sources / tag / source_asset
-                )
+            if tag in packages or package_id in ids or name in names:
+                raise ValueError(f"duplicate package in {channel_id}: {package_id}")
+            ids.add(package_id)
+            names.add(name)
             input_digest = package["input_digest"]
             if not DIGEST.fullmatch(input_digest):
                 raise ValueError(f"invalid input digest for {channel_id}/{package_id}")
-            staged[tag] = PackageRelease(input_digest, payloads)
+            sources_required = package.get("sources_required", False)
+            if not isinstance(sources_required, bool):
+                raise TypeError(
+                    f"invalid source requirement for {channel_id}/{package_id}"
+                )
+            packages[tag] = PackagePlan(
+                channel_id,
+                path,
+                package_id,
+                name,
+                version,
+                input_digest,
+                sources_required,
+            )
+    return packages
+
+
+def stage_packages(plan, artifacts, site, sources):
+    """Validate the full artifact set before creating any public release."""
+    require_names(artifacts, CHANNELS.keys())
+    for channel in CHANNELS:
+        inputs = artifacts / channel
+        found = child_names(inputs)
+        if "packages" not in found or found - {"packages", "sources"}:
+            raise ValueError(f"invalid artifact tree: {inputs}")
+        ids = {package.id for package in plan.values() if package.channel == channel}
+        require_names(inputs / "packages", ids)
+        if "sources" in found and (unexpected := child_names(inputs / "sources") - ids):
+            raise ValueError(
+                f"unexpected corresponding sources in {channel}: {sorted(unexpected)}"
+            )
+
+    staged = {}
+    for tag, package in plan.items():
+        inputs = artifacts / package.channel
+        binary = inputs / "packages" / package.id
+        require_names(binary, {package.filename})
+        payloads = {
+            package.asset_name: copy_file(
+                binary / package.filename,
+                site / package.path / "All" / tag / package.asset_name,
+            )
+        }
+        source_dir = inputs / "sources" / package.id
+        source_names = (
+            child_names(source_dir)
+            if source_dir.exists() or source_dir.is_symlink()
+            else set()
+        )
+        if len(source_names) > 998:
+            raise ValueError(f"too many GitHub release assets for {tag}")
+        if package.sources_required and not source_names:
+            raise ValueError(
+                f"missing corresponding sources for {package.channel}/{package.id}"
+            )
+        for source in sorted(source_names):
+            if not ASSET.fullmatch(source):
+                raise ValueError(f"invalid source asset name: {source}")
+            source_asset = f"source-{source}"
+            payloads[source_asset] = copy_file(
+                source_dir / source, sources / tag / source_asset
+            )
+        staged[tag] = PackageRelease(package.input_digest, payloads)
     return staged
 
 
-def gh(*args):
+def gh(*args, stdout=subprocess.PIPE):
     return subprocess.run(
         ("gh", *args),
         check=True,
-        text=True,
-        stdout=subprocess.PIPE,
+        stdout=stdout,
         timeout=360,
         env=os.environ | {"GH_REPO": REPOSITORY},
     ).stdout
@@ -166,15 +210,13 @@ def api(*args):
     return json.loads(gh("api", *args))
 
 
-def fetch(url, file, *, follow_redirects=False):
-    # Only GitHub's package downloads need CDN redirects. Read the receipt
-    # directly from the configured live Pages hostname.
-    args = ["--location"] if follow_redirects else ["--max-filesize", "8388608"]
+def fetch(url, file, *, limit):
     return subprocess.run(
         (
             "curl",
             "--silent",
             "--show-error",
+            "--location",
             "--proto",
             "=https",
             "--proto-redir",
@@ -182,152 +224,370 @@ def fetch(url, file, *, follow_redirects=False):
             "--connect-timeout",
             "10",
             "--max-time",
-            "180",
+            "360",
+            "--max-filesize",
+            str(limit),
             "--output",
             str(file),
             "--write-out",
             "%{http_code}",
-            *args,
             url,
         ),
         check=True,
         text=True,
         stdout=subprocess.PIPE,
-        timeout=190,
+        timeout=365,
     ).stdout
 
 
-def read_receipt(directory, site_url, fingerprint, bootstrap):
-    paths = [directory / name for name in RECEIPT_FILES]
-    statuses = [fetch(f"{site_url}/{path.name}", path) for path in paths]
-    if statuses == ["404"] * len(paths) and bootstrap:
-        return {}
-    if statuses != ["200"] * len(paths):
-        raise ValueError(
-            f"live pkg receipt HTTP statuses (document, signature, key): {statuses}"
-        )
-    receipt, signature, public_key = paths
-    if Payload.from_file(public_key).digest != f"sha256:{fingerprint}":
-        raise ValueError("live pkg receipt uses an unexpected signing key")
-    subprocess.run(
-        (
-            "openssl",
+def canonical(receipt):
+    return json.dumps(receipt, sort_keys=True, separators=(",", ":")).encode()
+
+
+def openssl(*args, data=None):
+    return subprocess.run(
+        ("openssl", *args),
+        input=data,
+        check=True,
+        capture_output=True,
+        timeout=30,
+    ).stdout
+
+
+@dataclass(frozen=True)
+class SigningKey:
+    file: Path
+    public: bytes
+
+    @classmethod
+    def load(cls, fingerprint):
+        file = Path(os.environ["PKG_SIGNING_KEY_FILE"])
+        if (
+            file.is_symlink()
+            or not file.is_file()
+            or file.stat().st_mode & 0o077
+            or file.resolve().is_relative_to(Path.cwd().resolve())
+        ):
+            raise ValueError(
+                "pkg signing key must be a protected file outside the workspace"
+            )
+        public = openssl("rsa", "-in", file, "-pubout", "-passin", "pass:")
+        if hashlib.sha256(public).hexdigest() != fingerprint:
+            raise ValueError("pkg signing key does not match the pinned public key")
+        return cls(file, public)
+
+    def write_receipt(self, file, tag, package, commit):
+        receipt = {
+            "version": 1,
+            "repository": REPOSITORY,
+            "tag": tag,
+            "commit": commit,
+            "input_digest": package.input_digest,
+            "assets": package.digests(),
+        }
+        signature = openssl(
             "dgst",
             "-sha256",
-            "-verify",
-            public_key,
-            "-signature",
-            signature,
-            receipt,
-        ),
-        check=True,
-        stdout=subprocess.PIPE,
-        timeout=30,
-    )
-    decoded = json.loads(receipt.read_text(encoding="utf-8"))
-    if decoded["version"] != 1 or not isinstance(decoded["releases"], dict):
-        raise ValueError("invalid signed pkg receipt")
-    return decoded["releases"]
+            "-sign",
+            self.file,
+            "-passin",
+            "pass:",
+            data=canonical(receipt),
+        )
+        file.parent.mkdir(parents=True, exist_ok=True)
+        envelope = canonical(
+            {
+                "receipt": receipt,
+                "public_key": self.public.decode("ascii"),
+                "signature": base64.b64encode(signature).decode("ascii"),
+            }
+        )
+        if len(envelope) >= RECEIPT_LIMIT:
+            raise ValueError(f"signed receipt for {tag} is too large")
+        file.write_bytes(envelope)
+        return Payload.from_file(file)
 
 
-def verify_release(release, tag, digests, *, complete):
-    """Match existing draft or published bytes without overwriting an asset."""
+def release_error(release, tag, reason):
+    kind = "draft" if release["draft"] else "release"
+    label = f"{kind} {tag} (release ID {release['id']})"
+    if release["draft"]:
+        reason += (
+            "; inspect this draft. Resume a clean partial upload with the "
+            "original build artifacts, or resolve the invalid draft asset manually"
+        )
+    return ValueError(f"{label}: {reason}")
+
+
+def release_assets(release, tag):
     if release["tag_name"] != tag or release["prerelease"]:
-        raise ValueError(f"not the expected full release: {tag}")
-    found = set()
+        raise release_error(release, tag, "not the expected full release")
+    assets = {}
     for asset in release["assets"]:
         name = asset["name"]
-        if name in found or name not in digests:
-            raise ValueError(f"{tag} contains an unexpected asset: {name}")
-        if asset["state"] != "uploaded" or asset["digest"] != digests[name]:
-            raise ValueError(
-                f"{tag}/{name} does not have the expected bytes; check the draft or bump the package revision"
+        if name in assets:
+            raise release_error(release, tag, f"contains duplicate asset {name}")
+        if asset["state"] != "uploaded":
+            raise release_error(
+                release, tag, f"has an incomplete upload of {name} ({asset['state']})"
+            )
+        if not re.fullmatch(r"sha256:[a-f0-9]{64}", asset.get("digest") or ""):
+            raise release_error(
+                release, tag, f"{name} has no valid GitHub asset digest"
             )
         if (
             not release["draft"]
             and asset["browser_download_url"] != f"{DOWNLOAD}/{tag}/{name}"
         ):
-            raise ValueError(f"unexpected public asset URL for {tag}/{name}")
-        found.add(name)
-    missing = digests.keys() - found
+            raise release_error(release, tag, f"unexpected public asset URL for {name}")
+        assets[name] = asset
+    return assets
+
+
+def verify_assets(release, tag, assets, expected, *, complete):
+    for name, asset in assets.items():
+        if name not in expected:
+            raise release_error(release, tag, f"unexpected asset {name}")
+        if asset["digest"] != expected[name]:
+            raise release_error(release, tag, f"{name} does not match the signed bytes")
+    missing = expected.keys() - assets.keys()
     if missing and (complete or not release["draft"]):
-        raise ValueError(f"{tag} is missing release assets: {sorted(missing)}")
+        raise release_error(release, tag, f"missing signed assets: {sorted(missing)}")
     return missing
 
 
-def recover_assets(release, tag, package, prior):
-    """Reuse a signed, still-public asset when a cold rebuild differs."""
-    known = prior["assets"]
-    if release["draft"] or known.keys() != package.assets.keys():
-        raise ValueError(f"{tag} differs from the signed receipt")
-    verify_release(release, tag, known, complete=True)
-    for name, payload in package.assets.items():
-        if payload.digest == known[name]:
-            continue
-        status = fetch(f"{DOWNLOAD}/{tag}/{name}", payload.file, follow_redirects=True)
-        if status != "200":
-            raise ValueError(f"canonical pkg asset {tag}/{name} returned HTTP {status}")
-        recovered = Payload.from_file(payload.file)
-        if recovered.digest != known[name]:
-            raise ValueError(
-                f"canonical pkg asset {tag}/{name} differs from the signed receipt"
+def download_asset(release, tag, asset, destination):
+    name = asset["name"]
+    limit = RECEIPT_LIMIT if name == RECEIPT else 2 * 1024**3
+    if release["draft"]:
+        asset_id = asset["id"]
+        if type(asset_id) is not int or asset_id <= 0:
+            raise release_error(release, tag, f"invalid GitHub asset ID for {name}")
+        if not (0 < asset["size"] < limit):
+            raise release_error(release, tag, f"invalid size for {name}")
+        with destination.open("wb") as stream:
+            gh(
+                "api",
+                "-H",
+                "Accept: application/octet-stream",
+                f"{RELEASES}/assets/{asset_id}",
+                stdout=stream,
             )
-        package.assets[name] = recovered
+    else:
+        status = fetch(f"{DOWNLOAD}/{tag}/{name}", destination, limit=limit)
+        if status != "200":
+            raise release_error(release, tag, f"{name} returned HTTP {status}")
+    content = Payload.from_file(destination)
+    if destination.stat().st_size >= limit or content.digest != asset["digest"]:
+        raise release_error(
+            release, tag, f"downloaded {name} failed digest or size verification"
+        )
+    return content
 
 
-def publish(staged, commit, previous):
-    endpoint = f"repos/{REPOSITORY}/releases"
+def signed_digests(release, tag, asset, plan, fingerprint, work):
+    with tempfile.TemporaryDirectory(dir=work) as directory:
+        scratch = Path(directory)
+        envelope_asset = download_asset(release, tag, asset, scratch / RECEIPT)
+        try:
+            envelope = json.loads(envelope_asset.file.read_bytes())
+            public = envelope["public_key"].encode("ascii")
+            if hashlib.sha256(public).hexdigest() != fingerprint:
+                raise ValueError("unexpected signing key")
+            (scratch / "public.pem").write_bytes(public)
+            (scratch / "receipt.sig").write_bytes(
+                base64.b64decode(envelope["signature"], validate=True)
+            )
+            receipt = envelope["receipt"]
+            openssl(
+                "dgst",
+                "-sha256",
+                "-verify",
+                scratch / "public.pem",
+                "-signature",
+                scratch / "receipt.sig",
+                data=canonical(receipt),
+            )
+            if (
+                receipt["version"] != 1
+                or receipt["repository"] != REPOSITORY
+                or receipt["tag"] != tag
+                or not re.fullmatch(r"[a-f0-9]{40}", receipt["commit"])
+                or receipt["commit"] != release["target_commitish"]
+            ):
+                raise ValueError(
+                    "wrong receipt schema, repository, tag, or build commit"
+                )
+            digests = receipt["assets"]
+            if (
+                plan.asset_name not in digests
+                or (plan.sources_required and len(digests) < 2)
+                or not all(
+                    (
+                        name == plan.asset_name
+                        or (name.startswith("source-") and ASSET.fullmatch(name[7:]))
+                    )
+                    and re.fullmatch(r"sha256:[a-f0-9]{64}", digest)
+                    for name, digest in digests.items()
+                )
+            ):
+                raise ValueError("invalid signed package or source assets")
+        except subprocess.CalledProcessError as error:
+            raise release_error(
+                release, tag, "receipt signature verification failed"
+            ) from error
+        except (KeyError, TypeError, ValueError, AttributeError) as error:
+            raise release_error(
+                release, tag, f"invalid signed receipt: {error}"
+            ) from error
+        if receipt["input_digest"] != plan.input_digest:
+            raise release_error(
+                release, tag, "build inputs changed; bump the BSD packaging revision"
+            )
+        return digests | {RECEIPT: envelope_asset.digest}
+
+
+def find_releases(tags, *, include_drafts):
+    """The published-by-tag endpoint omits drafts, which the publisher must resume."""
     releases = {}
-    # The published-by-tag endpoint omits drafts. Listing with write credentials
-    # finds both states and lets us reconcile a previous interrupted upload.
-    for page in api("--paginate", "--slurp", f"{endpoint}?per_page=100"):
+    for page in api("--paginate", "--slurp", f"{RELEASES}?per_page=100"):
         for release in page:
             tag = release["tag_name"]
-            if tag in staged:
-                if tag in releases:
-                    raise ValueError(f"multiple releases use {tag}")
-                releases[tag] = release
-                package = staged[tag]
-                prior = previous.get(tag)
-                if prior is not None and prior["input_digest"] == package.input_digest:
-                    recover_assets(release, tag, package, prior)
-                missing = verify_release(
-                    release, tag, package.receipt()["assets"], complete=False
-                )
-                if missing and release["target_commitish"] != commit:
-                    raise ValueError(
-                        f"incomplete draft for {tag} belongs to a different commit"
-                    )
+            if tag not in tags or (release["draft"] and not include_drafts):
+                continue
+            if tag in releases:
+                raise ValueError(f"multiple releases use {tag}")
+            releases[tag] = release
+    return releases
 
+
+def reject_orphan_tags(tags, releases):
+    missing = {tag for tag in tags if tag not in releases or releases[tag]["draft"]}
+    if not missing:
+        return
+    prefix = "refs/tags/"
+    for page in api(
+        "--paginate",
+        "--slurp",
+        f"repos/{REPOSITORY}/git/matching-refs/tags/pkg-?per_page=100",
+    ):
+        for ref in page:
+            tag = ref["ref"].removeprefix(prefix)
+            if tag in missing:
+                raise ValueError(
+                    f"Git tag {tag} exists without a published release; "
+                    "inspect the orphan tag or use a new BSD packaging revision"
+                )
+
+
+def check_plan(plan, fingerprint, work):
+    releases = find_releases(plan, include_drafts=False)
+    reject_orphan_tags(plan, releases)
+    for tag, release in releases.items():
+        assets = release_assets(release, tag)
+        if RECEIPT not in assets:
+            raise release_error(release, tag, "missing signed receipt")
+        expected = signed_digests(
+            release, tag, assets[RECEIPT], plan[tag], fingerprint, work
+        )
+        verify_assets(release, tag, assets, expected, complete=True)
+
+
+def create_draft(tag, commit):
+    release = api(
+        "-X",
+        "POST",
+        RELEASES,
+        "-f",
+        f"tag_name={tag}",
+        "-f",
+        f"target_commitish={commit}",
+        "-f",
+        f"name={tag}",
+        "-f",
+        "body=Payloads for the signed BSD pkg catalog.",
+        "-F",
+        "draft=true",
+        "-f",
+        "make_latest=false",
+    )
+    if not release["draft"] or release["target_commitish"] != commit:
+        raise ValueError(f"GitHub did not create the expected draft: {tag}")
+    if release_assets(release, tag):
+        raise release_error(release, tag, "new draft already contains assets")
+    return release
+
+
+def reconcile(release, tag, package, plan, fingerprint, work):
+    assets = release_assets(release, tag)
+    if not assets and release["draft"]:
+        return None
+    if RECEIPT not in assets:
+        raise release_error(release, tag, "missing signed receipt")
+    expected = signed_digests(release, tag, assets[RECEIPT], plan, fingerprint, work)
+    if expected.keys() - {RECEIPT} != package.assets.keys():
+        raise release_error(
+            release, tag, "staged asset names differ from the signed receipt"
+        )
+    missing = verify_assets(release, tag, assets, expected, complete=False)
+    for name, payload in package.assets.items():
+        if payload.digest == expected[name]:
+            continue
+        if name in missing:
+            raise release_error(
+                release,
+                tag,
+                f"the rebuilt {name} differs from the missing signed asset",
+            )
+        # Replace staging bytes, rather than canonical GitHub assets.
+        package.assets[name] = download_asset(release, tag, assets[name], payload.file)
+    return expected, missing
+
+
+def publish(staged, plan, commit, signer, fingerprint, work):
+    releases = find_releases(staged, include_drafts=True)
+    reject_orphan_tags(staged, releases)
+    existing = {
+        tag: reconcile(release, tag, staged[tag], plan[tag], fingerprint, work)
+        for tag, release in releases.items()
+    }
     drafts = {}
     for tag, package in sorted(staged.items()):
         release = releases.get(tag)
-        digests = package.receipt()["assets"]
         if release is None:
-            if tag in previous:
-                raise ValueError(f"signed pkg release is missing: {tag}")
-            release = api(
-                "-X",
-                "POST",
-                endpoint,
-                "-f",
-                f"tag_name={tag}",
-                "-f",
-                f"target_commitish={commit}",
-                "-f",
-                f"name={tag}",
-                "-f",
-                "body=Payloads for the signed BSD pkg catalog.",
-                "-F",
-                "draft=true",
-                "-f",
-                "make_latest=false",
-            )
-            if not release["draft"] or release["target_commitish"] != commit:
-                raise ValueError(f"GitHub did not create the expected draft: {tag}")
+            release = create_draft(tag, commit)
         if not release["draft"]:
             continue
-        missing = verify_release(release, tag, digests, complete=False)
+        endpoint = f"{RELEASES}/{release['id']}"
+        if (recovered := existing.get(tag)) is None:
+            if release["target_commitish"] != commit:
+                release = api(
+                    "-X", "PATCH", endpoint, "-f", f"target_commitish={commit}"
+                )
+                if (
+                    not release["draft"]
+                    or release["target_commitish"] != commit
+                    or release_assets(release, tag)
+                ):
+                    raise release_error(
+                        release, tag, "could not retarget the empty draft"
+                    )
+            sidecar = signer.write_receipt(
+                work / "receipts" / tag / RECEIPT, tag, package, commit
+            )
+            expected = package.digests() | {RECEIPT: sidecar.digest}
+            # The receipt is the durable commit point for exactly these bytes.
+            gh("release", "upload", tag, str(sidecar.file))
+            release = api(endpoint)
+            if not release["draft"]:
+                raise release_error(release, tag, "became public during receipt upload")
+            missing = verify_assets(
+                release, tag, release_assets(release, tag), expected, complete=False
+            )
+            if RECEIPT in missing:
+                raise release_error(release, tag, "receipt upload was not confirmed")
+        else:
+            expected, missing = recovered
         if missing:
             gh(
                 "release",
@@ -335,26 +595,23 @@ def publish(staged, commit, previous):
                 tag,
                 *(str(package.assets[name].file) for name in sorted(missing)),
             )
-        release_endpoint = f"{endpoint}/{release['id']}"
-        checked = api(release_endpoint)
+        checked = api(endpoint)
         if not checked["draft"]:
-            raise ValueError(f"release became public during staging: {tag}")
-        verify_release(checked, tag, digests, complete=True)
-        drafts[tag] = release_endpoint
+            raise release_error(checked, tag, "became public during staging")
+        verify_assets(
+            checked, tag, release_assets(checked, tag), expected, complete=True
+        )
+        drafts[tag] = endpoint, expected
 
-    for tag, release_endpoint in drafts.items():
+    for tag, (endpoint, expected) in drafts.items():
         release = api(
-            "-X",
-            "PATCH",
-            release_endpoint,
-            "-F",
-            "draft=false",
-            "-f",
-            "make_latest=false",
+            "-X", "PATCH", endpoint, "-F", "draft=false", "-f", "make_latest=false"
         )
         if release["draft"]:
-            raise ValueError(f"GitHub did not publish {tag}")
-        verify_release(release, tag, staged[tag].receipt()["assets"], complete=True)
+            raise release_error(release, tag, "GitHub did not publish the draft")
+        verify_assets(
+            release, tag, release_assets(release, tag), expected, complete=True
+        )
 
 
 def write_pages_config(site):
@@ -371,7 +628,7 @@ def write_pages_config(site):
     (site / "_headers").write_text(
         "".join(
             f"{path}\n  Cache-Control: no-cache\n"
-            for path in (*[f"{prefix}/*" for prefix in prefixes], "/pkg-receipt.*")
+            for path in (f"{prefix}/*" for prefix in prefixes)
         ),
         encoding="utf-8",
     )
@@ -383,61 +640,48 @@ def write_pages_config(site):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--dry-run",
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true", help="stage a local catalog")
+    mode.add_argument(
+        "--check-plan",
         action="store_true",
-        help="stage a local catalog without GitHub writes",
+        help="verify that already published releases match the planned inputs",
     )
     parser.add_argument("plan", type=Path)
-    parser.add_argument("artifacts", type=Path)
-    parser.add_argument("site", type=Path)
+    parser.add_argument("artifacts", type=Path, nargs="?")
+    parser.add_argument("site", type=Path, nargs="?")
     args = parser.parse_args()
+    plan = read_plan(json.loads(args.plan.read_bytes()))
+    if not args.dry_run:
+        fingerprint = os.environ.get("PKG_SIGNING_SHA256", "")
+        if not os.environ.get("GH_TOKEN") or not DIGEST.fullmatch(fingerprint):
+            raise ValueError(
+                "pkg publication requires a GitHub token and pinned public key SHA-256"
+            )
+    if args.check_plan:
+        if args.artifacts or args.site:
+            parser.error("--check-plan takes only the plan path")
+        with tempfile.TemporaryDirectory(prefix="pkg-check-") as directory:
+            check_plan(plan, fingerprint, directory)
+        return
+    if args.artifacts is None or args.site is None:
+        parser.error("artifacts and site paths are required to stage a catalog")
     if args.site.exists() or args.site.is_symlink():
         raise ValueError(f"site staging path already exists: {args.site}")
     if not args.dry_run:
         if os.environ.get("GITHUB_REPOSITORY") != REPOSITORY:
             raise ValueError(f"production publication is restricted to {REPOSITORY}")
-        if not os.environ.get("GH_TOKEN"):
-            raise ValueError("production publication requires a GitHub token")
-        site_url = os.environ.get("PKG_SITE_URL", "")
-        fingerprint = os.environ.get("PKG_SIGNING_SHA256", "")
-        if not re.fullmatch(r"https://[a-z0-9.-]+", site_url) or not DIGEST.fullmatch(
-            fingerprint
-        ):
-            raise ValueError(
-                "production publication requires the live HTTPS site and pinned public key SHA-256"
-            )
         commit = os.environ.get("GITHUB_SHA", "")
         if not re.fullmatch(r"[a-f0-9]{40}", commit):
             raise ValueError("production publication requires the exact GitHub commit")
-    plan = json.loads(args.plan.read_text(encoding="utf-8"))
-    with tempfile.TemporaryDirectory(prefix="pkg-", dir=args.site.parent) as work:
-        directory = Path(work)
-        site = directory / "site"
-        staged = stage_packages(plan, args.artifacts, site, directory / "sources")
+        signer = SigningKey.load(fingerprint)
+    with tempfile.TemporaryDirectory(prefix="pkg-", dir=args.site.parent) as directory:
+        work = Path(directory)
+        site = work / "site"
+        staged = stage_packages(plan, args.artifacts, site, work / "sources")
         write_pages_config(site)
         if not args.dry_run:
-            previous = read_receipt(
-                directory,
-                site_url,
-                fingerprint,
-                os.environ.get("PKG_BOOTSTRAP") == "true",
-            )
-            publish(staged, commit, previous)
-        (site / RECEIPT_FILES[0]).write_text(
-            json.dumps(
-                {
-                    "version": 1,
-                    "releases": {
-                        tag: release.receipt() for tag, release in staged.items()
-                    },
-                },
-                indent=2,
-                sort_keys=True,
-            )
-            + "\n",
-            encoding="utf-8",
-        )
+            publish(staged, plan, commit, signer, fingerprint, work)
         site.rename(args.site)
 
 

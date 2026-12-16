@@ -118,9 +118,11 @@ that feed.
 `scripts/plan-pkg.sh` derives both catalogs from the existing package
 manifests and the BSD roster. Ports and distfiles are pinned. When an
 upstream version changes, refresh the affected native port and its
-distinfo as part of the same change. Increment the BSD revision before
-publishing a packaging-only change that alters a package's bytes. Native CI
-builds both catalogs and tests installs on disposable guests.
+distinfo as part of the same change. Increment the BSD revision when the
+inputs recorded for a published version change. This includes shared
+build recipes, which can affect multiple packages. When publishing is
+enabled, CI checks the signed GitHub release receipts for conflicts before
+starting native builds. It tests installs on disposable guests.
 
 For release setup, create a separate Cloudflare Pages Direct Upload project
 with production branch `main`. Configure a GitHub Actions environment named
@@ -131,23 +133,29 @@ with production branch `main`. Configure a GitHub Actions environment named
 | `PKG_SITE_URL` | Production HTTPS origin, without a path or trailing slash |
 | `PKG_PAGES_PROJECT` | Direct Upload project name |
 | `PKG_CLOUDFLARE_ACCOUNT_ID` | Cloudflare account containing the project |
-| `PKG_SIGNING_SHA256` | SHA-256 of the exact PEM produced by `openssl pkey -pubout` |
-| `PKG_BOOTSTRAP` | Set to `true` for the first deployment, then remove it |
 
 Store the unencrypted RSA private PEM in the `PKG_SIGNING_KEY` environment
 secret and the Cloudflare Pages deploy token in `PKG_CLOUDFLARE_API_TOKEN`.
-Provision the initial HTTPS site so the three absent receipt paths return
-HTTP 404. Publish the verified public-key checksum separately before clients
-enroll. Set the repository variable `PKG_PUBLISH_ENABLED=true` to enable
-publishing from `main`, then dispatch **FreeBSD and OPNsense pkg** on `main`.
+Set the repository variable `PKG_SIGNING_SHA256` to the SHA-256 of the exact
+public PEM produced by `openssl pkey -pubout`. Publish the verified checksum
+separately before clients enroll. Set the repository variable
+`PKG_PUBLISH_ENABLED=true` to enable publishing from `main`, then dispatch
+**FreeBSD and OPNsense pkg** on `main`.
 A dispatch while publishing is disabled runs the native rehearsal.
 
-Package bytes live in versioned GitHub Releases. Pages hosts the signed
-catalogs, the signed publication receipt, and the package redirects. A new
-deployment verifies installs from its HTTPS preview before replacing
-production. A deployment failure can be retried from the same workflow run
-with **Re-run failed jobs**. If the prior production catalog must be
-restored, roll back the Pages deployment and retain its release assets.
+Each GitHub release carries the package bytes and a signed receipt that binds
+the release tag, build inputs, and asset digests. The publisher attaches the
+receipt before uploading payloads, so a later run can recover the published
+bytes even if the first deployment failed. Pages hosts the signed catalogs and
+package redirects. The workflow verifies installs from its HTTPS preview before
+replacing production.
+
+To resume an interrupted draft upload, use **Re-run failed jobs** while the
+original commit is still at the tip of `main` and its build artifacts are
+available. Later runs can finish a draft if they supply the same missing
+bytes. If the publisher reports a draft that needs intervention, inspect
+the draft and resolve the reported asset conflict before retrying. Preserve
+published releases and tags when rolling back a Pages deployment.
 
 ## Using `ppa:sosheskaz/ppa`
 

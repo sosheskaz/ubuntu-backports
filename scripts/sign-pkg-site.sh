@@ -10,7 +10,6 @@ trap 'rm -rf "$scratch"' EXIT
 umask 077
 key=$scratch/key.pem
 
-[ -s "$site/pkg-receipt.json" ] || { echo 'missing staged pkg receipt' >&2; exit 1; }
 if [ "${PKG_REHEARSAL:-}" = true ]; then
 	openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$key" 2>"$scratch/keygen.log" ||
 		{ cat "$scratch/keygen.log" >&2; exit 1; }
@@ -26,8 +25,6 @@ if [ "${PKG_REHEARSAL:-}" != true ]; then
 fi
 
 umask 022
-install -m 0644 "$scratch/pub.pem" "$site/pkg-receipt.pub"
-openssl dgst -sha256 -sign "$key" -out "$site/pkg-receipt.sig" "$site/pkg-receipt.json"
 for channel in freebsd opnsense; do
 	"$(dirname "$0")/pkg-catalog.sh" "$channel" "$plan" "$site" "$key"
 done

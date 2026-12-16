@@ -23,8 +23,28 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  build:
+  plan:
+    name: Check BSD package versions
     if: github.event_name != 'push' || vars.PKG_PUBLISH_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Resolve BSD package versions
+        run: scripts/plan-pkg.sh > pkg-plan.json
+      - name: Check published versions against signed release receipts
+        if: github.repository == 'sosheskaz/ubuntu-backports' && vars.PKG_PUBLISH_ENABLED == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PKG_SIGNING_SHA256: ${{ vars.PKG_SIGNING_SHA256 }}
+        run: python3 scripts/publish-pkg.py --check-plan pkg-plan.json
+
+  build:
+    needs: plan
     name: Build BSD packages (${{ matrix.channel }})
     runs-on: ubuntu-24.04
     timeout-minutes: 350
@@ -132,23 +152,28 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PKG_SIGNING_SHA256: ${{ vars.PKG_SIGNING_SHA256 }}
-          PKG_BOOTSTRAP: ${{ vars.PKG_BOOTSTRAP }}
           PKG_SITE_URL: ${{ vars.PKG_SITE_URL }}
           PKG_PAGES_PROJECT: ${{ vars.PKG_PAGES_PROJECT }}
           PKG_CLOUDFLARE_ACCOUNT_ID: ${{ vars.PKG_CLOUDFLARE_ACCOUNT_ID }}
           HAS_PAGES_TOKEN: ${{ secrets.PKG_CLOUDFLARE_API_TOKEN != '' }}
-          HAS_SIGNING_KEY: ${{ secrets.PKG_SIGNING_KEY != '' }}
+          PKG_SIGNING_KEY: ${{ secrets.PKG_SIGNING_KEY }}
         run: |
-          [[ $PKG_SIGNING_SHA256 =~ ^[0-9a-f]{64}$ ]] || { echo "::error::Set PKG_SIGNING_SHA256 in bsd-pkg"; exit 1; }
+          [[ $PKG_SIGNING_SHA256 =~ ^[0-9a-f]{64}$ ]] || { echo "::error::Set the PKG_SIGNING_SHA256 repository variable"; exit 1; }
           [[ $PKG_SITE_URL =~ ^https://[a-z0-9.-]+$ ]] || { echo "::error::Set PKG_SITE_URL in bsd-pkg"; exit 1; }
           [[ $PKG_PAGES_PROJECT =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "::error::Set PKG_PAGES_PROJECT in bsd-pkg"; exit 1; }
           [[ $PKG_CLOUDFLARE_ACCOUNT_ID =~ ^[0-9a-f]{32}$ ]] || { echo "::error::Set PKG_CLOUDFLARE_ACCOUNT_ID in bsd-pkg"; exit 1; }
-          [[ $HAS_PAGES_TOKEN == true && $HAS_SIGNING_KEY == true ]] || { echo "::error::Set the signing key and deploy token in bsd-pkg"; exit 1; }
+          [[ $HAS_PAGES_TOKEN == true && -n $PKG_SIGNING_KEY ]] || { echo "::error::Set the signing key and deploy token in bsd-pkg"; exit 1; }
+          signing_pem=$PKG_SIGNING_KEY
+          unset PKG_SIGNING_KEY
+          signing_key=$(mktemp "$RUNNER_TEMP/pkg-release-key.XXXXXXXX")
+          trap 'rm -f -- "$signing_key"' EXIT
+          printf '%s\n' "$signing_pem" > "$signing_key"
+          unset signing_pem
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" == "$GITHUB_SHA" ]]
           mv pkg-artifacts/pkg-build-freebsd pkg-artifacts/freebsd
           mv pkg-artifacts/pkg-build-opnsense pkg-artifacts/opnsense
           scripts/plan-pkg.sh > pkg-plan.json
-          python3 scripts/publish-pkg.py pkg-plan.json pkg-artifacts pkg-site
+          PKG_SIGNING_KEY_FILE=$signing_key python3 scripts/publish-pkg.py pkg-plan.json pkg-artifacts pkg-site
       - name: Archive the unsigned site
         run: tar -cf pkg-site.tar -C pkg-site .
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -266,6 +291,7 @@ jobs:
           PROJECT: ${{ vars.PKG_PAGES_PROJECT }}
           SITE: ${{ vars.PKG_SITE_URL }}
         run: |
+          # A failed run may be retried after a newer production deployment.
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" == "$GITHUB_SHA" ]]
           mkdir pkg-site
           tar -xf pkg-site.tar -C pkg-site
