@@ -89,6 +89,13 @@ stage_port() {
 
 	{
 		printf 'PORTREVISION=\t%s\n' "$revision"
+		# Keep the curated crates separate from the shared cache that the
+		# full ports tree can purge when it cleans other restricted ports.
+		if grep -q '^SHA256 (rust/crates/' "$port/distinfo"; then
+			printf 'CARGO_DIST_SUBDIR=\tbackports/crates\n'
+			sed -E 's~^((SHA256|SIZE) \()rust/crates/~\1backports/crates/~' "$port/distinfo" >"$port/distinfo.next"
+			mv "$port/distinfo.next" "$port/distinfo"
+		fi
 		# Build the Go module ports with the versioned toolchain in this
 		# catalog. Use the staged module and crate source trees for notices.
 		case "$id" in
