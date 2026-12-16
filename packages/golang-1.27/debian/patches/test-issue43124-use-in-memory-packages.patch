@@ -1,0 +1,46 @@
+Description: Make types2 TestIssue43124 independent of the Go build cache
+ The test checks package names in type errors. In-memory packages provide
+ the same names, types and transitive imports without reading cached
+ standard-library export data.
+Bug: https://github.com/golang/go/issues/61064
+Forwarded: no
+--- a/src/cmd/compile/internal/types2/issues_test.go
++++ b/src/cmd/compile/internal/types2/issues_test.go
+@@ -535,8 +535,6 @@
+ 
+ func TestIssue43124(t *testing.T) {
+ 	// TODO(rFindley) move this to testdata by enhancing support for importing.
+-
+-	testenv.MustHaveGoBuild(t) // The go command is needed for the importer to determine the locations of stdlib .a files.
+ 
+ 	// All involved packages have the same name (template). Error messages should
+ 	// disambiguate between text/template and html/template by printing the full
+@@ -587,11 +585,25 @@
+ `
+ 	)
+ 
+-	a := mustTypecheck(asrc, nil, nil)
+-	imp := importHelper{pkg: a, fallback: defaultImporter()}
++	// Use in-memory packages so these diagnostics don't depend on cached
++	// standard-library export data.
++	imports := make(testImporter)
++	conf := Config{Importer: imports}
++	addPackage := func(path, src string) {
++		file := mustParse(src)
++		pkg, err := conf.Check(path, []*syntax.File{file}, nil)
++		if err != nil {
++			t.Fatal(err)
++		}
++		imports[path] = pkg
++	}
++	addPackage("fmt", `package fmt; type Stringer interface { String() string }`)
++	addPackage("text/template", `package template; type Template struct{}`)
++	addPackage("html/template", `package template; import "text/template"; type Template struct { text *template.Template }`)
++	addPackage("a", asrc)
+ 
+ 	withImporter := func(cfg *Config) {
+-		cfg.Importer = imp
++		cfg.Importer = imports
+ 	}
+ 
+ 	testFiles(t, []string{"b.go"}, [][]byte{[]byte(bsrc)}, 0, false, withImporter)
