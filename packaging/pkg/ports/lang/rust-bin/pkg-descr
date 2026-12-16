@@ -1,2 +1,0 @@
-The official FreeBSD amd64 Rust compiler, Cargo, and standard library
-components used to build Rust applications in the OPNsense package archive.

@@ -95,9 +95,9 @@ NO_RESTRICTED=yes
 ALLOW_MAKE_JOBS=yes
 PARALLEL_JOBS=2
 MUTUALLY_EXCLUSIVE_BUILD_PACKAGES="llvm* rust* gcc*"
-# Published packages and the private compiler must come from our staged
-# recipes, even if the native repository has a match.
-PACKAGE_FETCH_BLACKLIST="$published_names rust-bin"
+# Packages we publish must come from our staged recipes, even if the native
+# repository has the same version and build options.
+PACKAGE_FETCH_BLACKLIST="$published_names"
 CONF
 
 if [[ $channel == opnsense ]]; then
@@ -113,11 +113,8 @@ if [[ $channel == opnsense ]]; then
 	[[ $(sha256 -q "$work/base.txz") == "$OPNSENSE_BASE_SHA256" ]] ||
 		die 'OPNsense 26.7.11 base digest mismatch'
 	jail_method="tar=$work/base.txz"
-	# The OPNsense mirror has no Rust package. Use the pinned FreeBSD compiler
-	# to build the Rust ports inside the OPNsense jail.
-	rm -rf "$ports/lang/rust-bin"
-	cp -R "$overlay/lang/rust-bin" "$ports/lang/"
-	printf '%s\n' 'PKG_ORIGIN=opnsense/pkg' 'DEFAULT_VERSIONS+=rust=rust-bin' >>"$etc/poudriere.d/make.conf"
+	# Keep the OPNsense Rust port options so its auxiliary package can match.
+	printf '%s\n' 'PKG_ORIGIN=opnsense/pkg' >>"$etc/poudriere.d/make.conf"
 	package_repository=https://pkg.opnsense.org/FreeBSD:15:amd64/26.7/latest
 	repo_fingerprints=/usr/share/keys/pkg-opnsense
 else
@@ -156,27 +153,43 @@ fi
 # Poudriere's generated /etc/pkg config. Keep the unsigned generated URL local
 # and unusable so missing this override can only fall back to source builds.
 mkdir -p "$jail/usr/local/etc/pkg/repos"
-cat >"$jail/usr/local/etc/pkg/repos/backports-dependencies.conf" <<CONF
+repo_config="$jail/usr/local/etc/pkg/repos/backports-dependencies.conf"
+cat >"$repo_config" <<'CONF'
 FreeBSD: { enabled: false }
 FreeBSD-kmods: { enabled: false }
 FreeBSD-ports: { enabled: false }
 FreeBSD-ports-kmods: { enabled: false }
 FreeBSD-base: { enabled: false }
 pkgbase: { enabled: false }
-
-Poudriere: {
-	url: "$package_repository",
-	mirror_type: "none",
-	signature_type: "fingerprints",
-	fingerprints: "$repo_fingerprints",
-	enabled: true
-}
 CONF
+
+write_signed_repo() {
+	local name=$1 url=$2 priority=$3
+	cat >>"$repo_config" <<-CONF
+	$name: {
+		url: "$url",
+		mirror_type: "none",
+		signature_type: "fingerprints",
+		fingerprints: "$repo_fingerprints",
+		priority: $priority,
+		enabled: true
+	}
+	CONF
+	printf 'Checking for matching signed dependencies from %s\n' "$url"
+}
 # Poudriere checks ABI, version, options and dependencies before reusing a
 # package. Dependencies missing from the native repository build locally.
 # The signing workflow builds the catalog later from only the published packages.
-printf 'Checking for matching signed dependencies from %s\n' "$package_repository"
-env SOURCE_DATE_EPOCH=1797292800 "${poudriere_cmd[@]}" bulk -N -b file:///nonexistent -j backports -p archive -f "$work/origins"
+bulk=(env SOURCE_DATE_EPOCH=1797292800 "${poudriere_cmd[@]}" bulk -N -b file:///nonexistent -j backports -p archive)
+write_signed_repo Poudriere "$package_repository" 10
+if [[ $channel == opnsense ]]; then
+	# Leave the main feed first for pkg bootstrap. Aux has no pkg package.
+	write_signed_repo OPNsense-aux "${package_repository%/latest}/aux" 0
+	# The published curl still references an older zstd. Build the Rust runtime
+	# dependencies first so the compiler can pass Poudriere's recursive check.
+	"${bulk[@]}" -B rust-runtime ftp/curl security/openssl
+fi
+"${bulk[@]}" -f "$work/origins"
 
 # Use a sibling staging directory so incomplete results cannot be uploaded.
 staging=$(mktemp -d "$(dirname "$output")/.pkg-build.XXXXXXXX")

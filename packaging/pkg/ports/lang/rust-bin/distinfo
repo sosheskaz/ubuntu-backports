@@ -1,7 +1,0 @@
-TIMESTAMP = 1792022400
-SHA256 (rust-bin/cargo-1.99.1-x86_64-unknown-freebsd.tar.xz) = 1df8c9f8ef603bfd6e4e51b9657a6d1d2ce57714253c77a2ed62cf8a017cf144
-SIZE (rust-bin/cargo-1.99.1-x86_64-unknown-freebsd.tar.xz) = 12154288
-SHA256 (rust-bin/rustc-1.99.1-x86_64-unknown-freebsd.tar.xz) = a68c62d2023c1d41d49faa0ad83c7c133e6e959ce98a06522d03c8a1adb6fd69
-SIZE (rust-bin/rustc-1.99.1-x86_64-unknown-freebsd.tar.xz) = 102902480
-SHA256 (rust-bin/rust-std-1.99.1-x86_64-unknown-freebsd.tar.xz) = cd11b574be47094026f0fdb12ab3ae7fdb16acea71143d87c3ccf0208e6c9852
-SIZE (rust-bin/rust-std-1.99.1-x86_64-unknown-freebsd.tar.xz) = 31511276
