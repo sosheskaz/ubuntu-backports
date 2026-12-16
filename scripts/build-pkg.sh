@@ -51,6 +51,7 @@ ports="$work/ports"
 etc="$work/etc"
 cache="$work/distfiles"
 jail="$work/jail"
+packages_all="$work/poudriere/data/packages/backports-archive/All"
 mkdir -p "$etc/poudriere.d" "$cache"
 df -h "$work"
 poudriere_cmd=(poudriere -e "$etc")
@@ -164,30 +165,39 @@ pkgbase: { enabled: false }
 CONF
 
 write_signed_repo() {
-	local name=$1 url=$2 priority=$3
-	cat >>"$repo_config" <<-CONF
+	local name=$1 url=$2 fingerprints=$3 priority=$4
+	cat <<-CONF
 	$name: {
 		url: "$url",
 		mirror_type: "none",
 		signature_type: "fingerprints",
-		fingerprints: "$repo_fingerprints",
+		fingerprints: "$fingerprints",
 		priority: $priority,
 		enabled: true
 	}
 	CONF
-	printf 'Checking for matching signed dependencies from %s\n' "$url"
 }
 # Poudriere checks ABI, version, options and dependencies before reusing a
 # package. Dependencies missing from the native repository build locally.
 # The signing workflow builds the catalog later from only the published packages.
 bulk=(env SOURCE_DATE_EPOCH=1797292800 "${poudriere_cmd[@]}" bulk -N -b file:///nonexistent -j backports -p archive)
-write_signed_repo Poudriere "$package_repository" 10
+write_signed_repo Poudriere "$package_repository" "$repo_fingerprints" 10 >>"$repo_config"
+printf 'Checking for matching signed dependencies from %s\n' "$package_repository"
 if [[ $channel == opnsense ]]; then
 	# Leave the main feed first for pkg bootstrap. Aux has no pkg package.
-	write_signed_repo OPNsense-aux "${package_repository%/latest}/aux" 0
+	aux_repository="${package_repository%/latest}/aux"
+	write_signed_repo OPNsense-aux "$aux_repository" "$repo_fingerprints" 0 >>"$repo_config"
+	printf 'Checking for matching signed dependencies from %s\n' "$aux_repository"
 	# The published curl still references an older zstd. Build the Rust runtime
 	# dependencies first so the compiler can pass Poudriere's recursive check.
 	"${bulk[@]}" -B rust-runtime ftp/curl security/openssl
+	# pkg rquery resolves dependency versions within one catalog. Curl and
+	# OpenSSL are in latest, so Poudriere's remote check cannot match aux Rust.
+	# Fetch the signed archive directly so Poudriere can check its manifest.
+	seed_dir="$work/rust-aux"
+	mkdir -p "$seed_dir/repos" "$seed_dir/db"
+	write_signed_repo OPNsense-aux "$aux_repository" "$jail$repo_fingerprints" 0 >"$seed_dir/repos/aux.conf"
+	seed_opnsense_rust "$seed_dir" "$OPNSENSE_RUST_VERSION"
 fi
 "${bulk[@]}" -f "$work/origins"
 
