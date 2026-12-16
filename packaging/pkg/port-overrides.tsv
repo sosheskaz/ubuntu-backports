@@ -1,0 +1,6 @@
+# Channel   Manifest    Upstream  Ports repository         Commit
+freebsd     dust        1.2.8     opnsense/ports            81b93c1a319a322ac1db3d314ad15bd5f0633f52
+freebsd     fd          10.5.2    opnsense/ports            81b93c1a319a322ac1db3d314ad15bd5f0633f52
+freebsd     fzf         0.75.0    freebsd/freebsd-ports     01b33b555a0d73b8605a5c3cd6cb96ae3f9ccb55
+freebsd     tmux        3.8       freebsd/freebsd-ports     915a30e5245dc6aad46c1f4e2ff3699a9c386c85
+opnsense    golang-1.27 1.27.5    freebsd/freebsd-ports     0e8e766122b2ee9c29d4573a8a425445d1fbfd13

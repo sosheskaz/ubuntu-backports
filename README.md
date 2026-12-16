@@ -66,6 +66,89 @@ tagged public GitHub Releases. APT verifies those files against the signed
 indexes. Once published, a package version keeps its original bytes. Bump
 `TRIXIE_REVISION` for a Debian packaging-only update.
 
+## Using the FreeBSD and OPNsense pkg archives
+
+The package build targets are FreeBSD 15.1 and 15.2 on amd64, and OPNsense
+26.7 on amd64. Each feed has its own signed catalog and uses its platform's
+native package names and dependencies. See the
+[BSD package roster](packaging/pkg/packages.tsv) for names such as `go127`,
+`dust` and `fd-find`. The `fd-find` package installs `fd` and conflicts with
+the separate `shells/fd` port.
+
+After the first production deployment, verify the SHA-256 of the feed's
+`archive-key.pub` against the maintainer's published checksum. Install the
+verified file as `/usr/local/etc/pkg/keys/sosheskaz.pub`. Create
+`/usr/local/etc/pkg/repos/Sosheskaz.conf`, replacing the example hostname
+with the production Pages host:
+
+```ucl
+Sosheskaz: {
+  url: "https://packages.example.org/pkg/freebsd/${ABI}",
+  mirror_type: "none",
+  signature_type: "pubkey",
+  pubkey: "/usr/local/etc/pkg/keys/sosheskaz.pub",
+  enabled: false
+}
+```
+
+For OPNsense use `https://packages.example.org/pkg/opnsense/26.7/${ABI}`.
+This is a self-supported source for the CLI packages. Use the appliance's
+own `OPNsense` catalog for firmware and shared dependencies. On FreeBSD
+use the official ports repository for shared dependencies.
+
+Run these commands as root. The dry run shows the proposed changes before
+you install:
+
+```sh
+pkg update -r Sosheskaz
+pkg install -n -r Sosheskaz swys
+pkg install -r Sosheskaz swys
+pkg upgrade -r Sosheskaz swys
+```
+
+For packages with official dependencies, install those dependencies before
+using `-r Sosheskaz`. For example, install `libevent` from the official
+catalog before installing `tmux`. An ordinary system upgrade keeps this
+repository disabled. To return a package to the official feed, review
+`pkg install -nf -r <official-repo> <package>` before reinstalling it from
+that feed.
+
+### Building and publishing the pkg archives
+
+`scripts/plan-pkg.sh` derives both catalogs from the existing package
+manifests and the BSD roster. Ports and distfiles are pinned. When an
+upstream version changes, refresh the affected native port and its
+distinfo as part of the same change. Increment the BSD revision before
+publishing a packaging-only change that alters a package's bytes. Native CI
+builds both catalogs and tests installs on disposable guests.
+
+For release setup, create a separate Cloudflare Pages Direct Upload project
+with production branch `main`. Configure a GitHub Actions environment named
+`bsd-pkg` restricted to `main`. Supply these environment variables:
+
+| Variable | Value |
+| --- | --- |
+| `PKG_SITE_URL` | Production HTTPS origin, without a path or trailing slash |
+| `PKG_PAGES_PROJECT` | Direct Upload project name |
+| `PKG_CLOUDFLARE_ACCOUNT_ID` | Cloudflare account containing the project |
+| `PKG_SIGNING_SHA256` | SHA-256 of the exact PEM produced by `openssl pkey -pubout` |
+| `PKG_BOOTSTRAP` | Set to `true` for the first deployment, then remove it |
+
+Store the unencrypted RSA private PEM in the `PKG_SIGNING_KEY` environment
+secret and the Cloudflare Pages deploy token in `PKG_CLOUDFLARE_API_TOKEN`.
+Provision the initial HTTPS site so the three absent receipt paths return
+HTTP 404. Publish the verified public-key checksum separately before clients
+enroll. Set the repository variable `PKG_PUBLISH_ENABLED=true` to enable
+publishing from `main`, then dispatch **FreeBSD and OPNsense pkg** on `main`.
+A dispatch while publishing is disabled runs the native rehearsal.
+
+Package bytes live in versioned GitHub Releases. Pages hosts the signed
+catalogs, the signed publication receipt, and the package redirects. A new
+deployment verifies installs from its HTTPS preview before replacing
+production. A deployment failure can be retried from the same workflow run
+with **Re-run failed jobs**. If the prior production catalog must be
+restored, roll back the Pages deployment and retain its release assets.
+
 ## Using `ppa:sosheskaz/ppa`
 
 Nothing in it replaces an Ubuntu package, so it needs no pinning:
