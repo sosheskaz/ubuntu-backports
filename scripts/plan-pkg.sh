@@ -12,7 +12,7 @@ cd "$(dirname "$0")/.."
 build_inputs() {
 	local id=$1 origin=$2 file dir
 	local overlays=()
-	for dir in packaging/pkg/ports/Mk "packaging/pkg/ports/$origin"; do
+	for dir in packaging/pkg/ports/Mk packaging/pkg/ports/lang/rust-bin "packaging/pkg/ports/$origin"; do
 		[[ ! -d $dir ]] || overlays+=("$dir")
 	done
 	git ls-files --cached --others --exclude-standard -- \

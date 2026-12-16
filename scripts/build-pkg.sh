@@ -95,9 +95,9 @@ NO_RESTRICTED=yes
 ALLOW_MAKE_JOBS=yes
 PARALLEL_JOBS=2
 MUTUALLY_EXCLUSIVE_BUILD_PACKAGES="llvm* rust* gcc*"
-# Packages we publish must come from our staged recipes, even if the native
-# repository has the same version and build options.
-PACKAGE_FETCH_BLACKLIST="$published_names"
+# Published packages and the private compiler must come from our staged
+# recipes, even if the native repository has a match.
+PACKAGE_FETCH_BLACKLIST="$published_names rust-bin"
 CONF
 
 if [[ $channel == opnsense ]]; then
@@ -113,9 +113,10 @@ if [[ $channel == opnsense ]]; then
 	[[ $(sha256 -q "$work/base.txz") == "$OPNSENSE_BASE_SHA256" ]] ||
 		die 'OPNsense 26.7.11 base digest mismatch'
 	jail_method="tar=$work/base.txz"
-	# The OPNsense mirror omits Rust. Save disk and bootstrap time by
-	# omitting build-only documentation and non-target WASM toolchains.
-	printf '%s\n' 'PKG_ORIGIN=opnsense/pkg' 'lang_rust_UNSET+=DOCS SOURCES WASM' >>"$etc/poudriere.d/make.conf"
+	# The OPNsense mirror has no Rust package. Use the pinned FreeBSD compiler
+	# to build the Rust ports inside the OPNsense jail.
+	cp -R "$overlay/lang/rust-bin" "$ports/lang/"
+	printf '%s\n' 'PKG_ORIGIN=opnsense/pkg' 'DEFAULT_VERSIONS+=rust=rust-bin' >>"$etc/poudriere.d/make.conf"
 	package_repository=https://pkg.opnsense.org/FreeBSD:15:amd64/26.7/latest
 	repo_fingerprints=/usr/share/keys/pkg-opnsense
 else

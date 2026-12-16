@@ -144,6 +144,11 @@ collect_sources() {
 	mkdir -p "$source_dir/distfiles" "$source_dir/ports/Mk" "$source_dir/ports/$origin" "$staging/sources/$id"
 	cp -R "$ports/$origin/." "$source_dir/ports/$origin"
 	cp "$ports/Mk/sosheskaz-notices.mk" "$source_dir/ports/Mk/"
+	if [[ $channel == opnsense ]]; then
+		# The included make.conf selects this build-only compiler port.
+		mkdir -p "$source_dir/ports/lang"
+		cp -R "$ports/lang/rust-bin" "$source_dir/ports/lang/"
+	fi
 	cp "$etc/poudriere.d/make.conf" "$source_dir/make.conf"
 	while IFS= read -r distfile; do
 		[[ $distfile =~ ^[A-Za-z0-9][A-Za-z0-9.+_/-]*$ && $distfile != *../* ]] ||
