@@ -16,7 +16,7 @@ PLIST_FILES=	bin/${PORTNAME} \
 		share/zsh/site-functions/_${PORTNAME}
 
 do-build:
-	cd ${WRKSRC} && ${SETENV} ${MAKE_ENV} ${GO_ENV} GOPROXY=off \
+	cd ${WRKSRC} && ${SETENV} ${MAKE_ENV} ${GO_ENV} GO111MODULE=on GOPROXY=off \
 		GOTOOLCHAIN=local ${GO_CMD} build -mod=vendor -trimpath \
 		-ldflags="-X github.com/sosheskaz/${PORTNAME}/internal/version.version=${DISTVERSION}" \
 		-o ${WRKDIR}/${PORTNAME} .

@@ -142,7 +142,9 @@ jq -r '.[].origin' <<<"$entries" >"$work/origins"
 "${poudriere_cmd[@]}" ports -c -p archive -m null -M "$ports"
 "${poudriere_cmd[@]}" jail -c -j backports -v 15.1-RELEASE -a amd64 -m "$jail_method"
 jail_created=true
-env SOURCE_DATE_EPOCH=1797292800 "${poudriere_cmd[@]}" bulk "${bulk_args[@]}" -j backports -p archive -f "$work/origins"
+# Commit the built packages for collection. The signing workflow builds the
+# catalog later from only the published packages.
+env SOURCE_DATE_EPOCH=1797292800 "${poudriere_cmd[@]}" bulk -N "${bulk_args[@]}" -j backports -p archive -f "$work/origins"
 
 # Use a sibling staging directory so incomplete results cannot be uploaded.
 staging=$(mktemp -d "$(dirname "$output")/.pkg-build.XXXXXXXX")
