@@ -95,7 +95,7 @@ BASEFS=$work/poudriere
 DISTFILES_CACHE=$cache
 RESOLV_CONF=/etc/resolv.conf
 USE_TMPFS=no
-NO_RESTRICTED=yes
+NO_RESTRICTED=no
 ALLOW_MAKE_JOBS=yes
 PARALLEL_JOBS=2
 MUTUALLY_EXCLUSIVE_BUILD_PACKAGES="llvm* rust* gcc*"
@@ -202,7 +202,9 @@ if [[ $channel == opnsense ]]; then
 	write_signed_repo OPNsense-aux "$aux_repository" "$jail$repo_fingerprints" 0 >"$seed_dir/repos/aux.conf"
 	seed_opnsense_rust "$seed_dir" "$OPNSENSE_RUST_VERSION"
 fi
-"${bulk[@]}" -f "$work/origins"
+# Only the final bulk exports packages and source bundles. Clean its entire
+# repository, including the private Rust runtime dependencies from above.
+"${bulk[@]}" -R -f "$work/origins"
 
 # Use a sibling staging directory so incomplete results cannot be uploaded.
 staging=$(mktemp -d "$(dirname "$output")/.pkg-build.XXXXXXXX")
