@@ -116,8 +116,9 @@ that feed.
 ### Building and publishing the pkg archives
 
 `scripts/plan-pkg.sh` derives both catalogs from the existing package
-manifests and the BSD roster. Ports and distfiles are pinned. When an
-upstream version changes, refresh the affected native port and its
+manifests and the BSD roster. Ports and distfiles are pinned. Poudriere can
+reuse matching dependencies from each distribution's signed package catalog.
+When an upstream version changes, refresh the affected native port and its
 distinfo as part of the same change. Increment the BSD revision when the
 inputs recorded for a published version change. This includes shared
 build recipes, which can affect multiple packages. When publishing is
