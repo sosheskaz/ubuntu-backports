@@ -89,11 +89,33 @@ jobs:
           rehearse_pkg=false
           case $EVENT in
             pull_request)
-              args=(--base "$PR_BASE" "${pipeline[@]}")
-              pkg_changes=$(git diff --name-only "$PR_BASE"...HEAD -- \
-                packages/ packaging/pkg/ scripts/ 'tests/pkg*' \
-                .github/workflows/build.yml '.github/workflows/pkg*.yml')
-              if [[ -n $pkg_changes ]]; then rehearse_pkg=true; fi
+              args=(--base "$PR_BASE")
+              rebuild_apt=false
+              changed=$(mktemp)
+              trap 'rm -f "$changed"' EXIT
+              git diff --name-only --no-renames -z "$PR_BASE"...HEAD -- >"$changed"
+              while IFS= read -r -d '' file; do
+                # Unknown build scripts affect both lanes until classified.
+                case $file in
+                  packaging/pkg/*|tests/pkg*|.github/workflows/pkg*.yml|\
+                  scripts/*-pkg.sh|scripts/pkg-*.sh|scripts/publish-pkg.py|\
+                  scripts/verify-pkg-*.sh|scripts/lib/pkg-*.sh)
+                    rehearse_pkg=true ;;
+                  packaging/*|.github/workflows/trixie-publish.yml|\
+                  scripts/build-binary.sh|scripts/build-source*.sh|scripts/changed-packages.sh|\
+                  scripts/*-signing-key.sh|scripts/ppa-*.sh|scripts/publish-trixie.py|\
+                  scripts/rehearse-upload.sh|scripts/rust-vendor.sh|scripts/setup-builder.sh|\
+                  scripts/sign-source.sh|scripts/smoke-test.sh|scripts/verify-trixie-archive.sh|\
+                  scripts/lib/crates_io.sh|scripts/lib/go.sh|scripts/lib/go_upstream.sh|scripts/lib/rust_vendor.py)
+                    rebuild_apt=true ;;
+                  scripts/*|.github/workflows/build.yml)
+                    rebuild_apt=true
+                    rehearse_pkg=true ;;
+                  packages/*.env)
+                    rehearse_pkg=true ;;
+                esac
+              done <"$changed"
+              if [[ $rebuild_apt == true ]]; then args+=("${pipeline[@]}"); fi
               ;;
             push) args=(--base "$PUSH_BEFORE" "${pipeline[@]}") ;;
             *) if [[ -n $INPUT_PACKAGE ]]; then args=(--package "$INPUT_PACKAGE"); else args=(--all); fi ;;
@@ -307,11 +329,15 @@ jobs:
       - name: Check job results
         env:
           RESULTS: ${{ toJSON(needs) }}
+          APT_COUNT: ${{ needs.plan.outputs.count }}
+          UBUNTU_COUNT: ${{ needs.plan.outputs.ubuntu_count }}
           REHEARSE_PKG: ${{ needs.plan.outputs.rehearse_pkg }}
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$RESULTS"
-          jq -e --arg rehearse_pkg "$REHEARSE_PKG" '
+          jq -e --arg apt_count "$APT_COUNT" --arg ubuntu_count "$UBUNTU_COUNT" --arg rehearse_pkg "$REHEARSE_PKG" '
             all(.[]; .result == "success" or .result == "skipped") and
+            ($apt_count == "0" or .build.result == "success") and
+            ($ubuntu_count == "0" or .["rehearse-upload"].result == "success") and
             ($rehearse_pkg != "true" or .pkg.result == "success")
           ' <<<"$RESULTS" >/dev/null
 
