@@ -89,7 +89,8 @@ grep -Fxq -- "$ver" <<<"$available" ||
 work=$(mktemp -d)
 chmod 755 "$work" # lets apt's sandbox user write the downloads
 cd "$work"
-apt-get source --download-only "$src=$ver"
+# A binary backport can share the pinned source version's prefix.
+apt-get source --only-source --download-only "$src=$ver"
 dsc="$work/${src}_$(version_without_epoch "$ver").dsc"
 [[ -f $dsc ]] || die "apt-get source did not produce $(basename "$dsc")"
 dsc_version=$(grep -m1 '^Version: ' "$dsc" | cut -d' ' -f2)
