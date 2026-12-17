@@ -191,6 +191,48 @@ if [[ $channel == opnsense ]]; then
 	aux_repository="${package_repository%/latest}/aux"
 	write_signed_repo OPNsense-aux "$aux_repository" "$repo_fingerprints" 0 >>"$repo_config"
 	printf 'Checking for matching signed dependencies from %s\n' "$aux_repository"
+fi
+
+baseline='' baseline_env='' build_entries=$entries
+read_build_environment() {
+	local host_release jail_release builder client repository archive
+	host_release=$(freebsd-version -kru) || return 1
+	jail_release=$(chroot "$jail" /bin/freebsd-version -u) || return 1
+	builder=$(pkg query '%v' poudriere) || return 1
+	client=$(pkg --version) || return 1
+	[[ -n $host_release && -n $jail_release && -n $builder && -n $client ]] || return 1
+	printf '%s\n' "$channel" "$host_release" "$jail_release" "$builder" "$client"
+	for repository in "$package_repository" "${aux_repository:-}"; do
+		[[ -n $repository ]] || continue
+		archive="$work/native-catalog.pkg"
+		curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 10 \
+			--max-time 30 --output "$archive" "$repository/data.pkg" || return 1
+		sha256 -q "$archive" || return 1
+	done
+}
+if [[ ${PKG_RECORD_BASELINE:-false} == true ||
+	(${PKG_REUSE_BASELINE:-false} == true && -f pkg-baseline/baseline-env) ]]; then
+	if ! baseline_env=$(read_build_environment); then
+		baseline_env=
+		printf 'Native build inputs could not be fingerprinted. Building without baseline reuse.\n'
+	fi
+fi
+if [[ ${PKG_REUSE_BASELINE:-false} == true && -n $baseline_env && -f pkg-baseline/baseline-env &&
+	$baseline_env == "$(cat pkg-baseline/baseline-env)" && ${PKG_RECORD_BASELINE:-false} != true ]]; then
+	baseline=pkg-baseline
+	# Match the independent CLI allowlist in scripts/pkg-baseline.py.
+	rebuild=$(jq -Rn '[inputs | select(. == "swys" or . == "healthchecksio-cli")]' <"$baseline/rebuild")
+	build_entries=$(jq -c --argjson rebuild "$rebuild" '
+		map(select(.id as $id | $rebuild | index($id))) | select(length > 0)
+	' <<<"$entries")
+	[[ -n $build_entries ]] || die 'the verified baseline does not identify a package to rebuild'
+	jq -r '.[].origin' <<<"$build_entries" >"$work/origins"
+	printf 'Reusing verified %s packages; rebuilding %s.\n' "$channel" "$(jq -r 'map(.id) | join(", ")' <<<"$build_entries")"
+elif [[ ${PKG_REUSE_BASELINE:-false} == true && -f pkg-baseline/baseline-env ]]; then
+	printf 'Native build inputs differ from the baseline. Building the full channel.\n'
+fi
+
+if [[ $channel == opnsense && -z $baseline ]]; then
 	# The published curl still references an older zstd. Build the Rust runtime
 	# dependencies first so the compiler can pass Poudriere's recursive check.
 	"${bulk[@]}" -B rust-runtime ftp/curl security/openssl
@@ -208,7 +250,27 @@ fi
 
 # Use a sibling staging directory so incomplete results cannot be uploaded.
 staging=$(mktemp -d "$(dirname "$output")/.pkg-build.XXXXXXXX")
+if [[ -n $baseline ]]; then
+	cp -R "$baseline/packages" "$staging/packages"
+	if [[ -d $baseline/sources ]]; then cp -R "$baseline/sources" "$staging/sources"; fi
+fi
 while IFS= read -r entry; do
 	collect_port "$entry"
-done < <(jq -c '.[]' <<<"$entries")
+done < <(jq -c '.[]' <<<"$build_entries")
+if [[ ${PKG_RECORD_BASELINE:-false} == true ]]; then
+	graph="$work/poudriere/data/logs/bulk/backports-archive/latest/.poudriere.pkg_deps%"
+	if [[ -n $baseline_env && -s $graph ]] &&
+		after=$(read_build_environment) && [[ $after == "$baseline_env" ]]; then
+		# Poudriere logs parent/dependency package-name pairs for the full graph,
+		# which includes build dependencies absent from the package manifests.
+		jq -r '.[] | select(.id == "swys" or .id == "healthchecksio-cli")
+			| [.id, (.name + "-" + .version)] | @tsv' <<<"$entries" |
+			awk 'NR == FNR { has_deps[$1] = 1; used[$2] = 1; next }
+				has_deps[$2] && !used[$2] { print $1 }' "$graph" - >"$staging/baseline-leaves"
+		cp "$plan" "$staging/baseline-plan.json"
+		printf '%s\n' "$baseline_env" >"$staging/baseline-env"
+	else
+		printf 'Could not verify stable native inputs. This build will not supply a reusable baseline.\n'
+	fi
+fi
 mv "$staging" "$output"

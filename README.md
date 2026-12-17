@@ -126,6 +126,11 @@ same release to APT and pkg. For other packages, update the pinned ports
 recipe and its distinfo in the same PR when the upstream version changes.
 The required `build-result` check includes both native package builds and
 signed install rehearsals for changes to the package inputs.
+For a version-only update to `swys` or `healthchecksio-cli`, CI can reuse the
+other packages and source bundles from a successful **BSD CI baseline** run
+on `main`. The run must match the build inputs, native SDK, and dependency
+catalogs. CI still signs and install-tests the complete catalog. Dispatch
+**BSD CI baseline** on `main` to refresh an expired or stale baseline.
 Increment the BSD revision when the inputs recorded for a published
 version change. This includes shared build recipes, which can affect multiple
 packages. When publishing is enabled, CI checks the signed GitHub release
