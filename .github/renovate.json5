@@ -31,8 +31,8 @@
     },
     {
       // SOURCE=go-release manifests: a GitHub release tag and the digest of
-      // its vendored source archive, updated together. The datasource finds
-      // the next release's digest in its checksums file. See README
+      // its vendored source archive, updated together for APT and pkg. The
+      // datasource finds the digest in the release's checksums file. See README
       // "Packaging a Go program".
       customType: 'regex',
       managerFilePatterns: [

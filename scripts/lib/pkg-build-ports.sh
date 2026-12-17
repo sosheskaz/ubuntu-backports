@@ -44,8 +44,29 @@ ports_checkout() {
 	rm "$work/source.tgz"
 }
 
+stage_go_release() {
+	local entry=$1 port=$2 id=$3 upstream=$4 repo tag digest archive staged size
+	IFS=$'\t' read -r repo tag digest < <(jq -r '[.repo, .tag, .sha256] | @tsv' <<<"$entry")
+	[[ $repo == "sosheskaz/$id" && $tag == "v$upstream" && $digest =~ ^[0-9a-f]{64}$ ]] ||
+		die "$id has invalid Go release pins"
+	archive="${id}_${upstream}_source.tar.gz"
+	staged=$(mktemp "$cache/.go-release.XXXXXXXX")
+	if ! fetch_https "https://github.com/$repo/releases/download/$tag/$archive" "$staged"; then
+		rm -f "$staged"
+		die "Could not download $archive"
+	fi
+	if [[ $(sha256 -q "$staged") != "$digest" ]]; then
+		rm "$staged"
+		die "SHA-256 mismatch for $archive"
+	fi
+	read -r size < <(wc -c < "$staged")
+	chmod 0644 "$staged"
+	mv "$staged" "$cache/$archive"
+	printf 'SHA256 (%s) = %s\nSIZE (%s) = %s\n' "$archive" "$digest" "$archive" "$size" > "$port/distinfo"
+}
+
 stage_port() {
-	local entry=$1 id origin upstream revision port actual pin
+	local entry=$1 id origin upstream revision source port actual pin
 	IFS=$'\t' read -r id origin upstream revision < <(
 		jq -r '[.id, .origin, .upstream, .revision] | @tsv' <<<"$entry"
 	)
@@ -85,18 +106,15 @@ stage_port() {
 		cp -R "$overlay/$origin/." "$port"
 	fi
 	[[ -f $port/Makefile ]] || die "$channel does not have a recipe for $origin"
+	source=$(jq -r .source <<<"$entry")
 	actual=$(awk -F '[[:space:]]+' '$1 == "DISTVERSION=" || $1 == "PORTVERSION=" {print $2; exit}' "$port/Makefile")
-	[[ $actual == "$upstream" ]] ||
+	if [[ $source == go-release ]]; then
+		[[ -z $actual ]] || die "$origin must use the Go release version from the manifest"
+		stage_go_release "$entry" "$port" "$id" "$upstream"
+	elif [[ $actual != "$upstream" ]]; then
 		die "$channel $origin has upstream $actual, expected $upstream. Update its port and distinfo."
-
-	# The Go release archives are already pinned in the APT manifest. A
-	# source refresh must update the BSD distinfo to that same digest.
-	if [[ $(jq -r .source <<<"$entry") == go-release ]]; then
-		if ! grep -Fx "SHA256 (${id}_${upstream}_source.tar.gz) = $(jq -r .sha256 <<<"$entry")" "$port/distinfo" >/dev/null; then
-			die "$origin distinfo does not match the manifest source digest"
-		fi
 	fi
-	if [[ $(jq -r .source <<<"$entry") == go-upstream ]]; then
+	if [[ $source == go-upstream ]]; then
 		local expected repository tag refs
 		IFS=$'\t' read -r repository tag expected < <(jq -r '[.repo, .tag, .commit] | @tsv' <<<"$entry")
 		[[ $repository =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ && $tag == "v$upstream" &&
@@ -114,6 +132,9 @@ stage_port() {
 
 	{
 		printf 'PORTREVISION=\t%s\n' "$revision"
+		if [[ $source == go-release ]]; then
+			printf 'DISTVERSION=\t%s\n' "$upstream"
+		fi
 		# Keep the curated crates separate from the shared cache that the
 		# full ports tree can purge when it cleans other restricted ports.
 		if grep -q '^SHA256 (rust/crates/' "$port/distinfo"; then
