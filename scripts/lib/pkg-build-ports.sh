@@ -5,10 +5,35 @@ readonly FREEBSD_PORTS=0e8e766122b2ee9c29d4573a8a425445d1fbfd13 # 2026Q4
 readonly OPNSENSE_PORTS=81b93c1a319a322ac1db3d314ad15bd5f0633f52 # 26.7.11
 readonly OPNSENSE_TOOLS=2fee0462869fbee0bf9159f4e4119e21cb2ddf2d # 26.7.11
 readonly OPNSENSE_BASE_SHA256=9543a9b0c39d797f3381df598256c3d6ea9bbfdd86c3950726b9a62f9e95f055
+readonly OPNSENSE_RUST_VERSION=1.99.1_4 # lang/rust in the pinned OPNsense ports tree
 
 fetch_https() {
 	curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 15 \
 		--max-time 600 --output "$2" "$1"
+}
+
+seed_opnsense_rust() {
+	local seed_dir=$1 version=$2 package="rust-$2.pkg" archive metadata osversion staged
+	archive="$seed_dir/All/$package"
+	if ! pkg-static -R "$seed_dir/repos" -o "PKG_DBDIR=$seed_dir/db" \
+		fetch -y -r OPNsense-aux -o "$seed_dir" "rust-$version" || [[ ! -s $archive ]]; then
+		printf 'The signed auxiliary package %s is unavailable. Building Rust from ports.\n' "$package"
+		return
+	fi
+	osversion=$(awk '$1 == "#define" && $2 == "__FreeBSD_version" { print $3; exit }' "$jail/usr/include/sys/param.h")
+	if ! metadata=$(tar -xOf "$archive" +COMPACT_MANIFEST) || ! jq -e \
+		--arg version "$version" --arg osversion "$osversion" '
+		.name == "rust" and .origin == "lang/rust" and .version == $version and
+		.abi == "FreeBSD:15:amd64" and .prefix == "/usr/local" and
+		((.annotations.FreeBSD_version | tonumber) <= ($osversion | tonumber))
+	' <<<"$metadata" >/dev/null; then
+		printf 'The auxiliary package %s has incompatible metadata. Building Rust from ports.\n' "$package"
+		return
+	fi
+	staged=$(mktemp "$packages_all/.aux-rust.XXXXXXXX")
+	install -m 0644 "$archive" "$staged"
+	mv "$staged" "$packages_all/$package"
+	printf 'Staged signed auxiliary package %s for Poudriere validation.\n' "$package"
 }
 
 ports_checkout() {
@@ -124,7 +149,7 @@ collect_port() {
 	IFS=$'\t' read -r id name version origin < <(
 		jq -r '[.id, .name, .version, .origin] | @tsv' <<<"$entry"
 	)
-	package="$work/poudriere/data/packages/backports-archive/All/$name-$version.pkg"
+	package="$packages_all/$name-$version.pkg"
 	[[ -s $package ]] || die "the build did not produce $name-$version.pkg ($origin)"
 	compact=$(tar -xOf "$package" +COMPACT_MANIFEST)
 	jq -e --arg name "$name" --arg version "$version" --arg origin "$origin" '
