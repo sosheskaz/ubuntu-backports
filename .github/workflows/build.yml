@@ -98,7 +98,8 @@ jobs:
                 # Unknown build scripts affect both lanes until classified.
                 case $file in
                   packaging/pkg/*|tests/pkg*|.github/workflows/pkg*.yml|\
-                  scripts/*-pkg.sh|scripts/pkg-*.sh|scripts/publish-pkg.py|\
+                  scripts/*-pkg.sh|scripts/pkg-*.sh|scripts/pkg-*.py|scripts/publish-pkg.py|\
+                  scripts/sign-pkg-site.sh|\
                   scripts/verify-pkg-*.sh|scripts/lib/pkg-*.sh)
                     rehearse_pkg=true ;;
                   packaging/*|.github/workflows/trixie-publish.yml|\
