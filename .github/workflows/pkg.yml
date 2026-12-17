@@ -12,7 +12,7 @@ defaults:
     shell: bash
 
 concurrency:
-  group: pkg-${{ github.event.pull_request.number || github.ref }}
+  group: pkg-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:

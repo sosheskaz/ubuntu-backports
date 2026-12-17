@@ -126,11 +126,10 @@ same release to APT and pkg. For other packages, update the pinned ports
 recipe and its distinfo in the same PR when the upstream version changes.
 The required `build-result` check includes both native package builds and
 signed install rehearsals for changes to the package inputs.
-Increment the BSD revision when the
-inputs recorded for a published version change. This includes shared
-build recipes, which can affect multiple packages. When publishing is
-enabled, CI checks the signed GitHub release receipts for conflicts before
-starting native builds. It tests installs on disposable guests.
+Increment the BSD revision when the inputs recorded for a published
+version change. This includes shared build recipes, which can affect multiple
+packages. When publishing is enabled, CI checks the signed GitHub release
+receipts for conflicts before starting native builds.
 
 For release setup, create a separate Cloudflare Pages Direct Upload project
 with production branch `main`. Configure a GitHub Actions environment named

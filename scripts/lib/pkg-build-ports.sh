@@ -51,8 +51,10 @@ stage_go_release() {
 		die "$id has invalid Go release pins"
 	archive="${id}_${upstream}_source.tar.gz"
 	staged=$(mktemp "$cache/.go-release.XXXXXXXX")
-	fetch_https "https://github.com/$repo/releases/download/$tag/$archive" "$staged" ||
+	if ! fetch_https "https://github.com/$repo/releases/download/$tag/$archive" "$staged"; then
+		rm -f "$staged"
 		die "Could not download $archive"
+	fi
 	if [[ $(sha256 -q "$staged") != "$digest" ]]; then
 		rm "$staged"
 		die "SHA-256 mismatch for $archive"
