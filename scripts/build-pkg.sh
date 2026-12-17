@@ -88,6 +88,9 @@ cat >"$etc/poudriere.conf" <<CONF
 NO_ZFS=yes
 NOLINUX=yes
 FREEBSD_HOST=https://download.FreeBSD.org
+# The archive builds amd64 userspace packages against headers in base.txz.
+NO_SRC=yes
+NO_LIB32=yes
 BASEFS=$work/poudriere
 DISTFILES_CACHE=$cache
 RESOLV_CONF=/etc/resolv.conf
