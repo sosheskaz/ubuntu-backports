@@ -2,9 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# The Ubuntu 24.04 lookup uses the runner's Python instead of uv's lint version.
-python3 -c 'import runpy; runpy.run_path("scripts/pkg-baseline.py")'
 uv run --locked python3 - <<'PY'
+import ast
 import hashlib
 import json
 import runpy
@@ -13,7 +12,10 @@ from pathlib import Path
 from unittest.mock import patch
 from zipfile import ZipFile
 
-module = runpy.run_path("scripts/pkg-baseline.py")
+helper = Path("scripts/pkg-baseline.py")
+# The lookup runs on the Ubuntu 24.04 runner's Python, without uv.
+ast.parse(helper.read_text(), filename=str(helper), feature_version=(3, 12))
+module = runpy.run_path(str(helper))
 extract = module["extract"]
 download = module["download"]
 changed_leaves = module["changed_leaves"]
