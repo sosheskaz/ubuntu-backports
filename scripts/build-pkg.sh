@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+# Build one amd64 catalog on a disposable FreeBSD guest using isolated jails.
+set -euo pipefail
+export LC_ALL=C
+
+die() {
+	printf '%s\n' "$*" >&2
+	exit 1
+}
+
+[[ $# == 3 ]] || die 'usage: build-pkg.sh {freebsd|opnsense} PLAN_JSON OUTPUT'
+channel=$1
+plan=$2
+output=$3
+[[ $channel == freebsd || $channel == opnsense ]] || die "unknown pkg channel '$channel'"
+[[ $(uname -s)/$(uname -m) == FreeBSD/amd64 && $EUID == 0 ]] ||
+	die 'build-pkg.sh requires root on a disposable FreeBSD amd64 VM'
+for command in curl git jq make poudriere sha256; do
+	command -v "$command" >/dev/null || die "missing build tool: $command"
+done
+
+script_dir=$(cd "$(dirname "$0")" && pwd)
+packaging="$(dirname "$script_dir")/packaging/pkg"
+overlay="$packaging/ports"
+# shellcheck source=scripts/lib/pkg-build-ports.sh
+. "$script_dir/lib/pkg-build-ports.sh"
+
+# Validate the paths and bmake inputs before allowing them into the ports tree
+# or passing them to a privileged builder.
+entries=$(jq -cer --arg channel "$channel" '
+	.channels[] | select(.id == $channel) | .packages
+	| select(length > 0 and (map(.id) | length == (unique | length)))
+	| select(all(.[];
+		(.id | test("^[a-z0-9][a-z0-9.-]*$")) and
+		(.name | test("^[a-z0-9][a-z0-9-]*$")) and
+		(.origin | test("^[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9-]*$")) and
+		(.upstream | test("^[0-9][a-zA-Z0-9.]*$")) and
+		(.version | test("^[0-9][a-zA-Z0-9._,]*$")) and
+		(.revision | tostring | test("^(0|[1-9][0-9]*)$"))))' "$plan")
+[[ $entries != *$'\n'* ]] || die "duplicate '$channel' entries in the plan"
+
+[[ ! -e $output ]] || die "output already exists: $output"
+mkdir -p "$(dirname "$output")"
+output="$(cd "$(dirname "$output")" && pwd -P)/$(basename "$output")"
+
+# Keep Poudriere's jail/config distinct from other invocations on the host.
+# Its scripts require paths without shell metacharacters or whitespace.
+work=$(mktemp -d "${PKG_BUILD_ROOT:-/var/tmp}/bsd-backports.XXXXXXXX")
+[[ $work =~ ^/[A-Za-z0-9_./-]+$ ]] || die "unsupported builder path: $work"
+ports="$work/ports"
+etc="$work/etc"
+cache="$work/distfiles"
+mkdir -p "$etc/poudriere.d" "$cache"
+df -h "$work"
+poudriere_cmd=(poudriere -e "$etc")
+jail_created=false
+cleanup() {
+	local result=$? log count=0
+	trap - EXIT
+	if ((result != 0)); then
+		# The hosted guest is discarded on failure. Copy the useful part of
+		# each failing port's log into the workflow log before jail cleanup.
+		for log in "$work"/poudriere/data/logs/bulk/backports-archive/latest/logs/errors/*.log; do
+			[[ -r $log ]] || continue
+			printf '\nFailed port %s (last 80 lines)\n' "${log##*/}" >&2
+			tail -n 80 "$log" >&2
+			((++count < 5)) || break
+		done
+	fi
+	if [[ $jail_created == true ]] && ! "${poudriere_cmd[@]}" jail -d -j backports; then
+		printf 'Could not remove build jail. Workspace kept at %s\n' "$work" >&2
+		exit 1
+	fi
+	if ((result == 0)); then
+		chflags -R noschg,nouchg "$work"
+		rm -rf -- "$work"
+	else
+		printf 'Build failed. Diagnostic files are at %s\n' "$work" >&2
+	fi
+	exit "$result"
+}
+trap cleanup EXIT
+
+cat >"$etc/poudriere.conf" <<CONF
+NO_ZFS=yes
+NOLINUX=yes
+FREEBSD_HOST=https://download.FreeBSD.org
+BASEFS=$work/poudriere
+DISTFILES_CACHE=$cache
+RESOLV_CONF=/etc/resolv.conf
+USE_TMPFS=no
+NO_RESTRICTED=yes
+ALLOW_MAKE_JOBS=yes
+PARALLEL_JOBS=2
+MUTUALLY_EXCLUSIVE_BUILD_PACKAGES="llvm* rust* gcc*"
+CONF
+
+bulk_args=()
+if [[ $channel == opnsense ]]; then
+	ports_checkout opnsense/ports "$OPNSENSE_PORTS" "$ports"
+	ports_checkout opnsense/tools "$OPNSENSE_TOOLS" "$work/tools"
+	# Poudriere prepares /wrkdirs for unprivileged extraction. The appliance
+	# tools' stand-alone WRKDIRPREFIX would send extraction to /usr/obj.
+	make -s -C "$work/tools" make.conf ROOTDIR="$work" SETTINGS=26.7 SRCDIR=/usr/src |
+		sed -E '/^WRKDIRPREFIX[[:space:]]*=/d' >"$etc/poudriere.d/make.conf"
+	# The OPNsense base and ports defaults keep the app packages compatible
+	# with the appliance's base and native library options.
+	fetch_https "https://pkg.opnsense.org/FreeBSD:15:amd64/26.7/sets/base-26.7.11-amd64.txz" "$work/base.txz"
+	[[ $(sha256 -q "$work/base.txz") == "$OPNSENSE_BASE_SHA256" ]] ||
+		die 'OPNsense 26.7.11 base digest mismatch'
+	jail_method="tar=$work/base.txz"
+	# The OPNsense mirror omits Rust. Save disk and bootstrap time by
+	# omitting build-only documentation and non-target WASM toolchains.
+	printf '%s\n' 'PKG_ORIGIN=opnsense/pkg' 'lang_rust_UNSET+=DOCS SOURCES WASM' >>"$etc/poudriere.d/make.conf"
+else
+	ports_checkout freebsd/freebsd-ports "$FREEBSD_PORTS" "$ports"
+	jail_method=http
+	# Let Poudriere reuse only the matching build-only compiler on the
+	# stock FreeBSD channel. It checks version, dependencies and options.
+	cat >>"$etc/poudriere.conf" <<'CONF'
+PACKAGE_FETCH_URL='https://pkg.FreeBSD.org/${ABI}'
+PACKAGE_FETCH_WHITELIST=rust
+CONF
+	bulk_args=(-b quarterly)
+fi
+
+cat >>"$etc/poudriere.d/make.conf" <<'CONF'
+# Keep packages usable on the full amd64 target baseline and normalize mtimes.
+CPUTYPE=
+SOURCE_DATE_EPOCH=1797292800
+MAKE_ENV+=SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}
+CONF
+
+cp -R "$overlay/Mk/." "$ports/Mk"
+while IFS= read -r entry; do
+	stage_port "$entry"
+done < <(jq -c '.[]' <<<"$entries")
+jq -r '.[].origin' <<<"$entries" >"$work/origins"
+
+# Include the standard pkg port as a transitive dependency only. The curated
+# output below never contains pkg itself or any other dependency packages.
+"${poudriere_cmd[@]}" ports -c -p archive -m null -M "$ports"
+"${poudriere_cmd[@]}" jail -c -j backports -v 15.1-RELEASE -a amd64 -m "$jail_method"
+jail_created=true
+# Commit the built packages for collection. The signing workflow builds the
+# catalog later from only the published packages.
+env SOURCE_DATE_EPOCH=1797292800 "${poudriere_cmd[@]}" bulk -N "${bulk_args[@]}" -j backports -p archive -f "$work/origins"
+
+# Use a sibling staging directory so incomplete results cannot be uploaded.
+staging=$(mktemp -d "$(dirname "$output")/.pkg-build.XXXXXXXX")
+while IFS= read -r entry; do
+	collect_port "$entry"
+done < <(jq -c '.[]' <<<"$entries")
+mv "$staging" "$output"

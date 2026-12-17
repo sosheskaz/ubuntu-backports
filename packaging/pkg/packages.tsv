@@ -1,0 +1,13 @@
+# manifest         origin                         pkg name             revision  sources_required
+dust               sysutils/dust                  dust                 2         true
+fd                 sysutils/fd                    fd-find              2         true
+fzf                textproc/fzf                   fzf                  3         false
+golang-1.27        lang/go127                     go127                1         false
+healthchecksio-cli sysutils/healthchecksio-cli    healthchecksio-cli   0         false
+htop               sysutils/htop                  htop                 1         true
+lolcrab            sysutils/lolcrab               lolcrab              0         true
+restic             sysutils/restic                restic               2         false
+ripgrep            textproc/ripgrep               ripgrep              2         true
+swys               sysutils/swys                  swys                 0         false
+tmux               sysutils/tmux                  tmux                 2         false
+zoxide             sysutils/zoxide                zoxide               1         true
