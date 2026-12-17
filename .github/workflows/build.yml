@@ -65,6 +65,7 @@ jobs:
       ubuntu_count: ${{ steps.plan.outputs.ubuntu_count }}
       trixie_count: ${{ steps.plan.outputs.trixie_count }}
       publish_trixie: ${{ steps.plan.outputs.publish_trixie }}
+      rehearse_pkg: ${{ steps.plan.outputs.rehearse_pkg }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -85,8 +86,15 @@ jobs:
           # A pipeline change rebuilds every package so it is tested before
           # upload.yml relies on it.
           pipeline=(--rebuild-all-on scripts/ --rebuild-all-on packaging/ --rebuild-all-on .github/workflows/build.yml --rebuild-all-on .github/workflows/trixie-publish.yml)
+          rehearse_pkg=false
           case $EVENT in
-            pull_request) args=(--base "$PR_BASE" "${pipeline[@]}") ;;
+            pull_request)
+              args=(--base "$PR_BASE" "${pipeline[@]}")
+              pkg_changes=$(git diff --name-only "$PR_BASE"...HEAD -- \
+                packages/ packaging/pkg/ scripts/ 'tests/pkg*' \
+                .github/workflows/build.yml '.github/workflows/pkg*.yml')
+              if [[ -n $pkg_changes ]]; then rehearse_pkg=true; fi
+              ;;
             push) args=(--base "$PUSH_BEFORE" "${pipeline[@]}") ;;
             *) if [[ -n $INPUT_PACKAGE ]]; then args=(--package "$INPUT_PACKAGE"); else args=(--all); fi ;;
           esac
@@ -105,6 +113,7 @@ jobs:
             echo "matrix=$matrix"
             echo "count=$count"
             echo "publish_trixie=$publish_trixie"
+            echo "rehearse_pkg=$rehearse_pkg"
             echo "trixie_count=$(jq '[.include[] | select(.series == "trixie")] | length' <<<"$matrix")"
             echo "ubuntu_count=$(jq '[.include[] | select(.series != "trixie")] | length' <<<"$matrix")"
           } >>"$GITHUB_OUTPUT"
@@ -279,20 +288,32 @@ jobs:
             scripts/rehearse-upload.sh "$(dirname "$c")"
           done
 
+  pkg:
+    needs: plan
+    if: needs.plan.outputs.rehearse_pkg == 'true'
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/pkg-validate.yml # zizmor: ignore[self-repository]
+
   # Single required check: succeeds when every job passed or was skipped
   # because nothing needed building.
   build-result:
     if: always()
-    needs: [lint, plan, build, rehearse-upload]
+    needs: [lint, plan, build, rehearse-upload, pkg]
     runs-on: ubuntu-26.04
     permissions: {}
     steps:
       - name: Check job results
         env:
           RESULTS: ${{ toJSON(needs) }}
+          REHEARSE_PKG: ${{ needs.plan.outputs.rehearse_pkg }}
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$RESULTS"
-          jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<<"$RESULTS" >/dev/null
+          jq -e --arg rehearse_pkg "$REHEARSE_PKG" '
+            all(.[]; .result == "success" or .result == "skipped") and
+            ($rehearse_pkg != "true" or .pkg.result == "success")
+          ' <<<"$RESULTS" >/dev/null
 
   publish-trixie:
     needs: [plan, build-result]

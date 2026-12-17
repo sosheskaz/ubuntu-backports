@@ -1,5 +1,4 @@
 PORTNAME=	healthchecksio-cli
-DISTVERSION=	1.5.0
 CATEGORIES=	sysutils
 
 COMMENT=	Command-line client for Healthchecks.io

@@ -1,5 +1,4 @@
 PORTNAME=	swys
-DISTVERSION=	0.5.1
 CATEGORIES=	sysutils
 
 COMMENT=	System administration and cryptography utilities
