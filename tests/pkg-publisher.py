@@ -244,13 +244,6 @@ def main():
         for channel, tag in (("freebsd", TAG), ("opnsense", OTHER_TAG)):
             staged = preview / CHANNELS[channel] / "All" / tag / "swys.pkg"
             assert staged.read_bytes() == f"swys for {channel}".encode()
-        redirects = (preview / "_redirects").read_text()
-        assert "/pkg/freebsd/:abi/All/:tag/:asset " in redirects, redirects
-        assert "/pkg/opnsense/26.7/:abi/All/:tag/:asset " in redirects, redirects
-        assert (
-            "https://github.com/sosheskaz/ubuntu-backports/releases/download/:tag/:asset 302"
-            in redirects
-        )
 
         # An incomplete build does not create a release or a site.
         extra = artifacts / "opnsense/packages/swys/stale.pkg"
@@ -347,9 +340,10 @@ def main():
             "source-corresponding.tar.gz",
         }
         assert freebsd["assets"][:2] == draft["assets"]
-        assert (site / "_redirects").read_bytes() == (
-            preview / "_redirects"
-        ).read_bytes()
+        # Pages serves the original package bytes at the signed relative paths.
+        for channel, tag in (("freebsd", TAG), ("opnsense", OTHER_TAG)):
+            path = Path(CHANNELS[channel]) / "All" / tag / "swys.pkg"
+            assert (site / path).read_bytes() == (preview / path).read_bytes()
         invoke(plan, artifacts, work / "retry", env)
         assert json.loads(state.read_text()) == published
 

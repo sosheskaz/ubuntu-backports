@@ -614,30 +614,6 @@ def publish(staged, plan, commit, signer, fingerprint, work):
         )
 
 
-def write_pages_config(site):
-    # Keep the redirect independent of any catalog generation. A client that
-    # cached an old catalog can still fetch that package after an update.
-    prefixes = ("/pkg/freebsd", "/pkg/opnsense/26.7")
-    (site / "_redirects").write_text(
-        "".join(
-            f"{prefix}/:abi/All/:tag/:asset {DOWNLOAD}/:tag/:asset 302\n"
-            for prefix in prefixes
-        ),
-        encoding="utf-8",
-    )
-    (site / "_headers").write_text(
-        "".join(
-            f"{path}\n  Cache-Control: no-cache\n"
-            for path in (f"{prefix}/*" for prefix in prefixes)
-        ),
-        encoding="utf-8",
-    )
-    # Pages otherwise treats a site without 404.html as a single-page app.
-    (site / "404.html").write_text(
-        "<!doctype html><title>Not found</title>\n", encoding="utf-8"
-    )
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
@@ -679,7 +655,6 @@ def main():
         work = Path(directory)
         site = work / "site"
         staged = stage_packages(plan, args.artifacts, site, work / "sources")
-        write_pages_config(site)
         if not args.dry_run:
             publish(staged, plan, commit, signer, fingerprint, work)
         site.rename(args.site)

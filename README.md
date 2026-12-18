@@ -75,15 +75,20 @@ native package names and dependencies. See the
 `dust` and `fd-find`. The `fd-find` package installs `fd` and conflicts with
 the separate `shells/fd` port.
 
-After the first production deployment, verify the SHA-256 of the feed's
-`archive-key.pub` against the maintainer's published checksum. Install the
-verified file as `/usr/local/etc/pkg/keys/sosheskaz.pub`. Create
-`/usr/local/etc/pkg/repos/Sosheskaz.conf`, replacing the example hostname
-with the production Pages host:
+The production feed is hosted on
+[GitHub Pages](https://sosheskaz.github.io/ubuntu-backports/). Download
+`archive-key.pub` from your channel directory and verify its SHA-256 before
+installing it as `/usr/local/etc/pkg/keys/sosheskaz.pub`:
+
+```text
+b9580dbb9f5bab48b6aab89a6299a5086fe7ef1ce42a2562ba730c03e94a547b
+```
+
+Create `/usr/local/etc/pkg/repos/Sosheskaz.conf`:
 
 ```ucl
 Sosheskaz: {
-  url: "https://packages.example.org/pkg/freebsd/${ABI}",
+  url: "https://sosheskaz.github.io/ubuntu-backports/pkg/freebsd/${ABI}",
   mirror_type: "none",
   signature_type: "pubkey",
   pubkey: "/usr/local/etc/pkg/keys/sosheskaz.pub",
@@ -91,7 +96,8 @@ Sosheskaz: {
 }
 ```
 
-For OPNsense use `https://packages.example.org/pkg/opnsense/26.7/${ABI}`.
+For OPNsense use the URL
+`https://sosheskaz.github.io/ubuntu-backports/pkg/opnsense/26.7/${ABI}`.
 This is a self-supported source for the CLI packages. Use the appliance's
 own `OPNsense` catalog for firmware and shared dependencies. On FreeBSD
 use the official ports repository for shared dependencies.
@@ -100,7 +106,7 @@ Run these commands as root. The dry run shows the proposed changes before
 you install:
 
 ```sh
-pkg update -r Sosheskaz
+pkg update -f -r Sosheskaz
 pkg install -n -r Sosheskaz swys
 pkg install -r Sosheskaz swys
 pkg upgrade -r Sosheskaz swys
@@ -111,7 +117,8 @@ using `-r Sosheskaz`. For example, install `libevent` from the official
 catalog before installing `tmux`. An ordinary system upgrade keeps this
 repository disabled. To return a package to the official feed, review
 `pkg install -nf -r <official-repo> <package>` before reinstalling it from
-that feed.
+that feed. If a package URL returns 404 after a new deployment, refresh
+the catalog with `pkg update -f -r Sosheskaz` before retrying the install.
 
 ### Building and publishing the pkg archives
 
@@ -136,31 +143,23 @@ version change. This includes shared build recipes, which can affect multiple
 packages. When publishing is enabled, CI checks the signed GitHub release
 receipts for conflicts before starting native builds.
 
-For release setup, create a separate Cloudflare Pages Direct Upload project
-with production branch `main`. Configure a GitHub Actions environment named
-`bsd-pkg` restricted to `main`. Supply these environment variables:
-
-| Variable | Value |
-| --- | --- |
-| `PKG_SITE_URL` | Production HTTPS origin, without a path or trailing slash |
-| `PKG_PAGES_PROJECT` | Direct Upload project name |
-| `PKG_CLOUDFLARE_ACCOUNT_ID` | Cloudflare account containing the project |
-
-Store the unencrypted RSA private PEM in the `PKG_SIGNING_KEY` environment
-secret and the Cloudflare Pages deploy token in `PKG_CLOUDFLARE_API_TOKEN`.
+For release setup, configure GitHub Pages to deploy from GitHub Actions.
+Restrict the `bsd-pkg` and `github-pages` environments to `main`. Store the
+unencrypted RSA private PEM in the `PKG_SIGNING_KEY` secret in `bsd-pkg`.
 Set the repository variable `PKG_SIGNING_SHA256` to the SHA-256 of the exact
-public PEM produced by `openssl pkey -pubout`. Publish the verified checksum
-separately before clients enroll. Set the repository variable
-`PKG_PUBLISH_ENABLED=true` to enable publishing from `main`, then dispatch
-**FreeBSD and OPNsense pkg** on `main`.
-A dispatch while publishing is disabled runs the native rehearsal.
+public PEM produced by `openssl pkey -pubout`, and record the verified
+checksum in the client instructions above. Set `PKG_PUBLISH_ENABLED=true`
+to enable publishing from `main`, then dispatch **FreeBSD and OPNsense
+pkg** on `main`. A dispatch while publishing is disabled runs the native
+rehearsal.
 
 Each GitHub release carries the package bytes and a signed receipt that binds
 the release tag, build inputs, and asset digests. The publisher attaches the
 receipt before uploading payloads, so a later run can recover the published
-bytes even if the first deployment failed. Pages hosts the signed catalogs and
-package redirects. The workflow verifies installs from its HTTPS preview before
-replacing production.
+bytes even if the first deployment failed. GitHub Pages serves the signed
+catalogs and their current binary payloads. The workflow tests native
+installs from the signed site before deployment and repeats them against the
+public HTTPS feed.
 
 To resume an interrupted draft upload, use **Re-run failed jobs** while the
 original commit is still at the tip of `main` and its build artifacts are
