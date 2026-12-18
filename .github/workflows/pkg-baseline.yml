@@ -1,0 +1,37 @@
+name: BSD CI baseline
+
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/pkg-baseline.yml'
+      - '.github/workflows/pkg-validate.yml'
+      - 'packaging/pkg/**'
+      - 'scripts/build-pkg.sh'
+      - 'scripts/lib/pkg-build*.sh'
+      - 'scripts/plan-pkg.sh'
+      - 'scripts/lib/common.sh'
+      - 'packages/*.env'
+      # Keep this list in sync with LEAVES in scripts/pkg-baseline.py.
+      - '!packages/healthchecksio-cli.env'
+      - '!packages/swys.env'
+
+permissions: {}
+
+concurrency:
+  group: pkg-baseline-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  baseline:
+    if: >-
+      github.repository == 'sosheskaz/ubuntu-backports' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' || vars.PKG_PUBLISH_ENABLED != 'true')
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/pkg-validate.yml # zizmor: ignore[self-repository]
+    with:
+      record-baseline: true

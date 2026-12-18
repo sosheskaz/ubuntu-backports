@@ -2,6 +2,10 @@ name: Validate BSD packages
 
 on:
   workflow_call:
+    inputs:
+      record-baseline:
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -35,6 +39,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     permissions:
+      actions: read
       contents: read
     strategy:
       fail-fast: false
@@ -44,18 +49,33 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
       - name: Resolve BSD package versions
         run: scripts/plan-pkg.sh > pkg-plan.json
+      - name: Look up a successful main-branch baseline
+        id: baseline
+        if: github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.repository == 'sosheskaz/ubuntu-backports'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PKG_CHANNEL: ${{ matrix.channel }}
+        run: |
+          # Only the lookup can supply a reusable directory.
+          if [[ -e pkg-baseline || -L pkg-baseline ]]; then exit 0; fi
+          python3 scripts/pkg-baseline.py "$PKG_CHANNEL" pkg-plan.json pkg-baseline "$BASE_SHA"
+          if [[ -f pkg-baseline/baseline-env ]]; then printf 'verified=true\n' >>"$GITHUB_OUTPUT"; fi
       - name: Build in a disposable FreeBSD VM
         uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1.6.1
         env:
           PKG_CHANNEL: ${{ matrix.channel }}
+          PKG_RECORD_BASELINE: ${{ inputs.record-baseline }}
+          PKG_REUSE_BASELINE: ${{ steps.baseline.outputs.verified == 'true' }}
         with:
           release: '15.1'
           arch: x86_64
           mem: '12288'
           cpu: '4'
-          envs: PKG_CHANNEL
+          envs: PKG_CHANNEL PKG_RECORD_BASELINE PKG_REUSE_BASELINE
           prepare: pkg install -y bash curl git jq poudriere
           run: bash scripts/build-pkg.sh "$PKG_CHANNEL" pkg-plan.json pkg-artifact
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -86,9 +106,14 @@ jobs:
         run: |
           mv pkg-artifacts/pkg-build-freebsd pkg-artifacts/freebsd
           mv pkg-artifacts/pkg-build-opnsense pkg-artifacts/opnsense
+          if [[ $RECORD_BASELINE == true ]]; then
+            rm -f pkg-artifacts/*/baseline-{plan.json,env,leaves}
+          fi
           scripts/plan-pkg.sh > pkg-plan.json
           python3 scripts/publish-pkg.py --dry-run pkg-plan.json pkg-artifacts pkg-site
           rm -rf pkg-artifacts
+        env:
+          RECORD_BASELINE: ${{ inputs.record-baseline }}
       - name: Sign catalogs with a throwaway key in FreeBSD
         uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1.6.1
         with:
