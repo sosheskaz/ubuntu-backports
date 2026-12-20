@@ -17,7 +17,7 @@ run_auto_install = false
 node = "26.15.0"
 # libzip 3.2.2 lacks the provenance attestation present on 3.2.0 (same
 # reviewed exclusion as sosheskaz/healthchecksio-cli).
-"npm:renovate" = { version = "45.30.9", allow_builds = ["re2"], trust_policy_excludes = ["@yarnpkg/libzip@3.2.2"] }
+"npm:renovate" = { version = "45.31.0", allow_builds = ["re2"], trust_policy_excludes = ["@yarnpkg/libzip@3.2.2"] }
 
 [tasks.lint]
 description = "Run all linters"
