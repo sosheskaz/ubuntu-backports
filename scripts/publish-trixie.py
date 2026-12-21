@@ -108,6 +108,19 @@ def read_state(work, site, signer, bootstrap, pages_empty=False):
     return previous
 
 
+def clearsign(gpg, signer, source, target):
+    run(*gpg, "--output", str(target), "--clearsign", str(source))
+    # GnuPG truncates cleartext lines past 19995 characters and still exits 0,
+    # so confirm the signed text decodes to exactly what was meant to be signed.
+    signed = subprocess.run(
+        ("gpg", "--batch", "--assert-signer", signer, "--decrypt", str(target)),
+        check=True,
+        capture_output=True,
+    ).stdout
+    if signed != source.read_bytes():
+        raise ValueError(f"{target.name} does not sign the complete {source.name}")
+
+
 def stage_live_indexes(work, output, site, signer):
     # The verified catalog binds this exact InRelease. Fetch the indexes it
     # names by hash so a no-op still verifies the currently published assets.
@@ -431,7 +444,7 @@ def main():
     write_redirects(output, files, previous["files"])
 
     dist = output / "apt/dists" / SUITE
-    run(*gpg, "--output", str(dist / "InRelease"), "--clearsign", str(dist / "Release"))
+    clearsign(gpg, key, dist / "Release", dist / "InRelease")
     run(
         *gpg,
         "--armor",
@@ -451,11 +464,14 @@ def main():
                 "release_sha256": sha256(dist / "InRelease"),
                 "publisher_sha256": publisher_digest,
             },
+            # One entry per line keeps the catalog under GnuPG's cleartext
+            # line limit as the pool grows.
+            indent=1,
             sort_keys=True,
         )
         + "\n"
     )
-    run(*gpg, "--output", str(output / "apt/catalog.asc"), "--clearsign", str(state))
+    clearsign(gpg, key, state, output / "apt/catalog.asc")
     run(
         *gpg,
         "--output",
