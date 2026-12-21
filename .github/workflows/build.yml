@@ -360,3 +360,8 @@ jobs:
     uses: ./.github/workflows/trixie-publish.yml # zizmor: ignore[self-repository]
     with:
       has-artifacts: ${{ needs.plan.outputs.trixie_count != '0' }}
+    # Both exist only in the debian-apt environment, which the called job
+    # selects; passing them by name is what makes them visible there.
+    secrets:
+      APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
