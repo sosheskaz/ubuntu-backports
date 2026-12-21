@@ -351,16 +351,23 @@ def release_files(output, pool_history, work, tag, sha):
     return files
 
 
+# APT percent-encodes these pool path characters in lowercase, and Pages
+# matches redirect sources literally, so each needs its own rule.
+APT_QUOTED = str.maketrans({"%": "%25", "+": "%2b", "~": "%7e"})
+
+
+def apt_request_path(path):
+    return path.translate(APT_QUOTED)
+
+
 def write_redirects(output, files, previous):
-    routes = previous | files
-    if len(routes) > 2000:
+    rules = []
+    for path, entry in sorted((previous | files).items()):
+        for source in dict.fromkeys((path, apt_request_path(path))):
+            rules.append(f"/apt/{source} {entry['url']} 302\n")
+    if len(rules) > 2000:
         raise ValueError("the Cloudflare Pages limit is 2000 static redirects")
-    (output / "_redirects").write_text(
-        "".join(
-            f"/apt/{path} {entry['url']} 302\n"
-            for path, entry in sorted(routes.items())
-        )
-    )
+    (output / "_redirects").write_text("".join(rules))
 
 
 def main():

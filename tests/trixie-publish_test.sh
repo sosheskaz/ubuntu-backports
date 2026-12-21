@@ -68,6 +68,21 @@ with tempfile.TemporaryDirectory() as directory:
     write_redirects(output, {}, retired)
     assert (output / "_redirects").read_text() == ""
 
+    # APT requests "~" and "+" as lowercase escapes, and Pages matches
+    # redirect sources literally, so both spellings must route to the asset.
+    backport = "pool/main/h/htop/htop_3.5.3-1~bpo13+0.sosheskaz1_amd64.deb"
+    write_redirects(output, {backport: {"url": new_url}}, {})
+    assert (output / "_redirects").read_text().splitlines() == [
+        f"/apt/{backport} {new_url} 302",
+        f"/apt/pool/main/h/htop/htop_3.5.3-1%7ebpo13%2b0.sosheskaz1_amd64.deb {new_url} 302",
+    ]
+    try:
+        write_redirects(output, {f"pool/main/x/x/x{n}~1.deb": {"url": new_url} for n in range(1001)}, {})
+    except ValueError as error:
+        assert "2000 static redirects" in str(error), str(error)
+    else:
+        raise AssertionError("the redirect limit must count each encoded rule")
+
     def saved_catalog(catalog):
         state_dir = work / "state"
         state_dir.mkdir(exist_ok=True)
