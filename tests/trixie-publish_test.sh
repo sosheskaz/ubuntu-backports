@@ -82,6 +82,24 @@ with tempfile.TemporaryDirectory() as directory:
             return read_state(state_dir, "https://example.invalid/apt", "signer", False)
 
     assert saved_catalog({"files": files})["pool_history"] == files
+
+    # A never-deployed Pages project answers with an error, not 404. Only the
+    # bootstrap run with the Pages API's empty verdict may skip the live read.
+    fresh = {"packages": {}, "files": {}, "pool_history": {}, "by_hash": {}}
+
+    def unreachable(*args, **kwargs):
+        raise ValueError("https://example.invalid/apt/catalog.asc: HTTP 522")
+
+    with patch.dict(read_state.__globals__, fetch=unreachable):
+        assert read_state(work, "https://example.invalid/apt", "signer", True, True) == fresh
+        for bootstrap, pages_empty in ((True, False), (False, True)):
+            try:
+                read_state(work, "https://example.invalid/apt", "signer", bootstrap, pages_empty)
+            except ValueError as error:
+                assert "HTTP 522" in str(error), str(error)
+            else:
+                raise AssertionError("an unreachable archive must not be treated as empty")
+
     state = saved_catalog({"files": retired, "pool_history": previous | files})
     assert not state["files"]
 

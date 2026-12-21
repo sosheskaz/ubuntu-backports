@@ -72,9 +72,13 @@ def check_path(pattern, path):
         raise ValueError(f"unexpected archive path {path!r}")
 
 
-def read_state(work, site, signer, bootstrap):
+def read_state(work, site, signer, bootstrap, pages_empty=False):
     state = work / "catalog.asc"
     release = work / "InRelease"
+    # A never-deployed Pages project answers every path with an error, not
+    # 404, so the first publication relies on the Pages API instead.
+    if bootstrap and pages_empty:
+        return {"packages": {}, "files": {}, "pool_history": {}, "by_hash": {}}
     if not fetch(f"{site}/catalog.asc", state, missing_ok=bootstrap):
         if fetch(f"{site}/dists/{SUITE}/InRelease", release, missing_ok=True):
             raise ValueError("the archive exists without signed publisher state")
@@ -385,8 +389,17 @@ def main():
         "/apt/catalog.asc\n  Cache-Control: no-cache\n"
         f"/apt/dists/{SUITE}/InRelease\n  Cache-Control: no-cache\n"
     )
+    # Without a top-level 404.html, Pages serves index.html with 200 for
+    # missing paths, and APT needs 404 for the optional indexes it probes.
+    (output / "404.html").write_text("Not found\n")
     run("gpg", "--batch", "--list-secret-keys", key, capture=True)
-    previous = read_state(work, site, key, os.getenv("APT_BOOTSTRAP") == "true")
+    previous = read_state(
+        work,
+        site,
+        key,
+        os.getenv("APT_BOOTSTRAP") == "true",
+        os.getenv("APT_PAGES_EMPTY") == "true",
+    )
     packages = packages_for_publish(inputs, expected, previous, imports)
     publisher_digest = sha256(Path(__file__))
     if (

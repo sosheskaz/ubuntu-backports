@@ -80,12 +80,31 @@ jobs:
             done | jq -s 'add // {}' >"$RUNNER_TEMP/trixie-packages.json"
           mkdir -p "$RUNNER_TEMP/trixie-artifacts"
 
+      # A never-deployed Pages project answers every path with an error, so
+      # the publisher cannot use 404 to recognize the first publication.
+      - name: Check whether the Pages project has a production deployment
+        id: pages
+        if: vars.APT_BOOTSTRAP == 'true'
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_PAGES_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          url="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/$CLOUDFLARE_PAGES_PROJECT/deployments?env=production&per_page=1"
+          # Keep the token out of the process arguments.
+          printf 'header = "Authorization: Bearer %s"\n' "$CLOUDFLARE_API_TOKEN" |
+            curl --fail-with-body --silent --show-error --config - "$url" >"$RUNNER_TEMP/deployments.json"
+          empty=$(jq 'if .success == true and (.result | type) == "array" then .result == [] else error("unexpected Pages API response") end' \
+            "$RUNNER_TEMP/deployments.json")
+          echo "empty=$empty" >>"$GITHUB_OUTPUT"
+
       - name: Verify prior archive, upload assets, and sign the indexes
         id: stage
         env:
           GH_TOKEN: ${{ github.token }}
           APT_SITE_URL: ${{ vars.APT_SITE_URL }}
           APT_BOOTSTRAP: ${{ vars.APT_BOOTSTRAP }}
+          APT_PAGES_EMPTY: ${{ steps.pages.outputs.empty }}
           APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
           APT_SIGNING_FINGERPRINT: ${{ vars.APT_SIGNING_FINGERPRINT }}
         run: |
