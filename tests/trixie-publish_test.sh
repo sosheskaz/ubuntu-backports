@@ -107,6 +107,22 @@ with tempfile.TemporaryDirectory() as directory:
     def unreachable(*args, **kwargs):
         raise ValueError("https://example.invalid/apt/catalog.asc: HTTP 522")
 
+    # Mutable state must bypass Cloudflare's edge cache, which can keep
+    # serving a replaced catalog or InRelease after a new deployment.
+    requested = []
+
+    def missing(url, *args, **kwargs):
+        requested.append(url)
+        return False
+
+    with patch.dict(read_state.__globals__, fetch=missing):
+        assert read_state(work, "https://example.invalid/apt", "signer", True) == fresh
+    assert [url.split("?publish=")[0] for url in requested] == [
+        "https://example.invalid/apt/catalog.asc",
+        "https://example.invalid/apt/dists/sosheskaz-trixie/InRelease",
+    ], requested
+    assert all("?publish=" in url for url in requested), requested
+
     with patch.dict(read_state.__globals__, fetch=unreachable):
         assert read_state(work, "https://example.invalid/apt", "signer", True, True) == fresh
         for bootstrap, pages_empty in ((True, False), (False, True)):

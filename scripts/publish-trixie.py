@@ -65,6 +65,13 @@ def fetch(url, path, *, missing_ok=False):
     return True
 
 
+def uncached(url):
+    # Cloudflare's edge can keep serving a replaced catalog or InRelease, but
+    # it caches by full URL while Pages ignores the query when serving assets.
+    run_id = os.environ.get("GITHUB_RUN_ID", "local")
+    return f"{url}?publish={run_id}-{os.environ.get('GITHUB_RUN_ATTEMPT', '1')}"
+
+
 def check_path(pattern, path):
     if not pattern.fullmatch(path) or any(
         part in (".", "..") for part in path.split("/")
@@ -79,8 +86,8 @@ def read_state(work, site, signer, bootstrap, pages_empty=False):
     # 404, so the first publication relies on the Pages API instead.
     if bootstrap and pages_empty:
         return {"packages": {}, "files": {}, "pool_history": {}, "by_hash": {}}
-    if not fetch(f"{site}/catalog.asc", state, missing_ok=bootstrap):
-        if fetch(f"{site}/dists/{SUITE}/InRelease", release, missing_ok=True):
+    if not fetch(uncached(f"{site}/catalog.asc"), state, missing_ok=bootstrap):
+        if fetch(uncached(f"{site}/dists/{SUITE}/InRelease"), release, missing_ok=True):
             raise ValueError("the archive exists without signed publisher state")
         return {"packages": {}, "files": {}, "pool_history": {}, "by_hash": {}}
     clear = work / "catalog.json"
@@ -95,7 +102,7 @@ def read_state(work, site, signer, bootstrap, pages_empty=False):
         str(state),
     )
     previous = json.loads(clear.read_text())
-    fetch(f"{site}/dists/{SUITE}/InRelease", release)
+    fetch(uncached(f"{site}/dists/{SUITE}/InRelease"), release)
     if previous["release_sha256"] != sha256(release):
         raise ValueError(
             "previous catalog and InRelease belong to different deployments"
