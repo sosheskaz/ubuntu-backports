@@ -371,23 +371,13 @@ def release_files(output, pool_history, work, tag, sha):
     return files
 
 
-# APT percent-encodes these pool path characters in lowercase, and Pages
-# matches redirect sources literally, so each needs its own rule.
-APT_QUOTED = str.maketrans({"%": "%25", "+": "%2b", "~": "%7e"})
-
-
-def apt_request_path(path):
-    return path.translate(APT_QUOTED)
-
-
-def write_redirects(output, files, previous):
-    rules = []
-    for path, entry in sorted((previous | files).items()):
-        for source in dict.fromkeys((path, apt_request_path(path))):
-            rules.append(f"/apt/{source} {entry['url']} 302\n")
-    if len(rules) > 2000:
-        raise ValueError("the Cloudflare Pages limit is 2000 static redirects")
-    (output / "_redirects").write_text("".join(rules))
+def write_pool_map(output, files, previous):
+    # The Pages Function in packaging/trixie/pages serves this map. Pages
+    # _redirects cannot match the percent-encoded paths APT requests.
+    routes = {path: entry["url"] for path, entry in sorted((previous | files).items())}
+    (output / "apt/pool-redirects.json").write_text(
+        json.dumps(routes, indent=1, sort_keys=True) + "\n"
+    )
 
 
 def main():
@@ -448,7 +438,7 @@ def main():
         raise ValueError("aptly did not generate by-hash indexes")
     recover_previous_indexes(previous["by_hash"], output, work, site)
     files = release_files(output, previous["pool_history"], work, tag, sha)
-    write_redirects(output, files, previous["files"])
+    write_pool_map(output, files, previous["files"])
 
     dist = output / "apt/dists" / SUITE
     clearsign(gpg, key, dist / "Release", dist / "InRelease")

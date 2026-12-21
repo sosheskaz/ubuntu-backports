@@ -61,8 +61,12 @@ Then run `sudo apt update` and `sudo apt install htop` (or
 `apt source htop` downloads its source without installing it.
 
 The signed APT indexes and pool redirects are deployed together on Cloudflare
-Pages. The redirects point to the exact binary and source files attached to
-tagged public GitHub Releases. APT verifies those files against the signed
+Pages. A Pages Function
+([`packaging/trixie/pages`](packaging/trixie/pages/functions/apt/pool/[[path]].js))
+redirects each pool path to the exact binary or source file attached to a
+tagged public GitHub Release, using the `apt/pool-redirects.json` map the
+publisher writes. Static `_redirects` rules can't do this, because Pages
+doesn't decode the `%7e` and `%2b` that APT sends for `~` and `+`. APT verifies those files against the signed
 indexes. Once published, a package version keeps its original bytes. Bump
 `TRIXIE_REVISION` for a Debian packaging-only update.
 

@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 publisher = runpy.run_path("scripts/publish-trixie.py")
 release_files = publisher["release_files"]
-write_redirects = publisher["write_redirects"]
+write_pool_map = publisher["write_pool_map"]
 read_state = publisher["read_state"]
 recover_previous_indexes = publisher["recover_previous_indexes"]
 sha256 = publisher["sha256"]
@@ -52,38 +52,31 @@ with tempfile.TemporaryDirectory() as directory:
     assert len(files) == 2
     assert files["pool/main/h/htop/" + old.name] == next(iter(previous.values()))
     assert files["pool/main/h/htop/" + new.name]["url"] == new_url
-    write_redirects(output, files, removed)
-    redirects = (output / "_redirects").read_text()
-    assert f"/apt/pool/main/h/htop/{old.name} {prior_url} 302" in redirects
-    assert f"/apt/pool/main/h/htop/{new.name} {new_url} 302" in redirects
-    assert f"/apt/pool/main/h/htop/older.deb {prior_url} 302" in redirects
+    def pool_map():
+        return json.loads((output / "apt/pool-redirects.json").read_text())
+
+    (output / "apt").mkdir(parents=True, exist_ok=True)
+    write_pool_map(output, files, removed)
+    routes = pool_map()
+    assert routes[f"pool/main/h/htop/{old.name}"] == prior_url
+    assert routes[f"pool/main/h/htop/{new.name}"] == new_url
+    assert routes["pool/main/h/htop/older.deb"] == prior_url
 
     # Withdraw the package, then publish a new snapshot after its redirect expires.
     retired_run = work / "retired-run"
     retired_run.mkdir()
     retired = release_files(output, previous | files, retired_run, "trixie-3-1", "sha")
     assert retired == {}
-    write_redirects(output, retired, files)
-    assert f"/apt/pool/main/h/htop/{old.name} {prior_url} 302" in (
-        output / "_redirects"
-    ).read_text()
-    write_redirects(output, {}, retired)
-    assert (output / "_redirects").read_text() == ""
+    write_pool_map(output, retired, files)
+    assert pool_map()[f"pool/main/h/htop/{old.name}"] == prior_url
+    write_pool_map(output, {}, retired)
+    assert pool_map() == {}
 
-    # APT requests "~" and "+" as lowercase escapes, and Pages matches
-    # redirect sources literally, so both spellings must route to the asset.
+    # The map is keyed by the decoded pool path; the Pages Function decodes
+    # APT's "%7e"/"%2b" spelling before the lookup.
     backport = "pool/main/h/htop/htop_3.5.3-1~bpo13+0.sosheskaz1_amd64.deb"
-    write_redirects(output, {backport: {"url": new_url}}, {})
-    assert (output / "_redirects").read_text().splitlines() == [
-        f"/apt/{backport} {new_url} 302",
-        f"/apt/pool/main/h/htop/htop_3.5.3-1%7ebpo13%2b0.sosheskaz1_amd64.deb {new_url} 302",
-    ]
-    try:
-        write_redirects(output, {f"pool/main/x/x/x{n}~1.deb": {"url": new_url} for n in range(1001)}, {})
-    except ValueError as error:
-        assert "2000 static redirects" in str(error), str(error)
-    else:
-        raise AssertionError("the redirect limit must count each encoded rule")
+    write_pool_map(output, {backport: {"url": new_url}}, {})
+    assert pool_map() == {backport: new_url}
 
     def saved_catalog(catalog):
         state_dir = work / "state"
