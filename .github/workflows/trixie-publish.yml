@@ -6,6 +6,13 @@ on:
       has-artifacts:
         required: true
         type: boolean
+    # Environment secrets reach a reusable workflow only when the caller
+    # passes them; unpassed ones resolve to empty strings without an error.
+    secrets:
+      APT_SIGNING_KEY:
+        required: true
+      CLOUDFLARE_API_TOKEN:
+        required: true
 
 permissions: {}
 
