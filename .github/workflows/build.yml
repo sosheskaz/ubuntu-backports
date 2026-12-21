@@ -344,7 +344,11 @@ jobs:
 
   publish-trixie:
     needs: [plan, build-result]
+    # The implicit success() is false when any ancestor, such as an unselected
+    # pkg rehearsal, was skipped. build-result already gates on every build job.
     if: >-
+      !cancelled() &&
+      needs.build-result.result == 'success' &&
       github.repository == 'sosheskaz/ubuntu-backports' &&
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.package)) &&
