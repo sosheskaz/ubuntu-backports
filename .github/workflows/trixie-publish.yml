@@ -121,6 +121,9 @@ jobs:
 
       - name: Deploy signed indexes and package redirects
         if: steps.stage.outputs.changed == 'true'
+        # Wrangler bundles ./functions from its working directory; the pool
+        # Function there redirects APT's percent-encoded package paths.
+        working-directory: packaging/trixie/pages
         env:
           CLOUDFLARE_PAGES_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
