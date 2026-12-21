@@ -41,19 +41,27 @@ The Trixie archive carries htop, fzf, swys, healthchecksio-cli, du-dust, and
 Go 1.27 on amd64 and arm64. It includes matching Debian source packages. Adding it at APT's default priority lets
 newer versions of these packages be installed or upgraded automatically.
 
-After the first production publication, download the archive's public
-signing key (`/apt/archive-key.asc`) from the Pages site and verify its
-fingerprint against the maintainer's published fingerprint. Install it as
-`/etc/apt/keyrings/sosheskaz-trixie.asc` with mode 0644. Add
-`/etc/apt/sources.list.d/sosheskaz-trixie.sources`, substituting the production
-Pages hostname:
+The archive's signing key fingerprint is:
 
 ```text
+061F922994B832069D27D27D5549E4BE91C6105E
+```
+
+Download the key, check that `gpg` shows exactly that fingerprint, and install
+it with the source (on a minimal system, first run
+`sudo apt install curl gpg`):
+
+```sh
+curl -fsSL https://sosheskaz-apt.pages.dev/apt/archive-key.asc -o sosheskaz-trixie.asc
+gpg --show-keys sosheskaz-trixie.asc   # must show the fingerprint above
+sudo install -D -m 0644 sosheskaz-trixie.asc /etc/apt/keyrings/sosheskaz-trixie.asc
+sudo tee /etc/apt/sources.list.d/sosheskaz-trixie.sources <<'EOF'
 Types: deb deb-src
-URIs: https://packages.example.org/apt
+URIs: https://sosheskaz-apt.pages.dev/apt
 Suites: sosheskaz-trixie
 Components: main
 Signed-By: /etc/apt/keyrings/sosheskaz-trixie.asc
+EOF
 ```
 
 Then run `sudo apt update` and `sudo apt install htop` (or
@@ -62,12 +70,12 @@ Then run `sudo apt update` and `sudo apt install htop` (or
 
 The signed APT indexes and pool redirects are deployed together on Cloudflare
 Pages. A Pages Function
-([`packaging/trixie/pages`](packaging/trixie/pages/functions/apt/pool/[[path]].js))
+([`packaging/trixie/pages`](packaging/trixie/pages/functions/apt/pool/))
 redirects each pool path to the exact binary or source file attached to a
 tagged public GitHub Release, using the `apt/pool-redirects.json` map the
 publisher writes. Static `_redirects` rules can't do this, because Pages
-doesn't decode the `%7e` and `%2b` that APT sends for `~` and `+`. APT verifies those files against the signed
-indexes. Once published, a package version keeps its original bytes. Bump
+doesn't decode the `%7e` and `%2b` that APT sends for `~` and `+`. APT
+verifies those files against the signed indexes. Once published, a package version keeps its original bytes. Bump
 `TRIXIE_REVISION` for a Debian packaging-only update.
 
 ## Using the FreeBSD and OPNsense pkg archives
