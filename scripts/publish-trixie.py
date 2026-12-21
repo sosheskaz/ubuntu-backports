@@ -65,6 +65,13 @@ def fetch(url, path, *, missing_ok=False):
     return True
 
 
+def uncached(url):
+    # Cloudflare's edge can keep serving a replaced catalog or InRelease, but
+    # it caches by full URL while Pages ignores the query when serving assets.
+    run_id = os.environ.get("GITHUB_RUN_ID", "local")
+    return f"{url}?publish={run_id}-{os.environ.get('GITHUB_RUN_ATTEMPT', '1')}"
+
+
 def check_path(pattern, path):
     if not pattern.fullmatch(path) or any(
         part in (".", "..") for part in path.split("/")
@@ -79,8 +86,8 @@ def read_state(work, site, signer, bootstrap, pages_empty=False):
     # 404, so the first publication relies on the Pages API instead.
     if bootstrap and pages_empty:
         return {"packages": {}, "files": {}, "pool_history": {}, "by_hash": {}}
-    if not fetch(f"{site}/catalog.asc", state, missing_ok=bootstrap):
-        if fetch(f"{site}/dists/{SUITE}/InRelease", release, missing_ok=True):
+    if not fetch(uncached(f"{site}/catalog.asc"), state, missing_ok=bootstrap):
+        if fetch(uncached(f"{site}/dists/{SUITE}/InRelease"), release, missing_ok=True):
             raise ValueError("the archive exists without signed publisher state")
         return {"packages": {}, "files": {}, "pool_history": {}, "by_hash": {}}
     clear = work / "catalog.json"
@@ -95,7 +102,7 @@ def read_state(work, site, signer, bootstrap, pages_empty=False):
         str(state),
     )
     previous = json.loads(clear.read_text())
-    fetch(f"{site}/dists/{SUITE}/InRelease", release)
+    fetch(uncached(f"{site}/dists/{SUITE}/InRelease"), release)
     if previous["release_sha256"] != sha256(release):
         raise ValueError(
             "previous catalog and InRelease belong to different deployments"
@@ -106,6 +113,19 @@ def read_state(work, site, signer, bootstrap, pages_empty=False):
     if any(history.get(path) != entry for path, entry in previous["files"].items()):
         raise ValueError("active files disagree with published pool history")
     return previous
+
+
+def clearsign(gpg, signer, source, target):
+    run(*gpg, "--output", str(target), "--clearsign", str(source))
+    # GnuPG truncates cleartext lines past 19995 characters and still exits 0,
+    # so confirm the signed text decodes to exactly what was meant to be signed.
+    signed = subprocess.run(
+        ("gpg", "--batch", "--assert-signer", signer, "--decrypt", str(target)),
+        check=True,
+        capture_output=True,
+    ).stdout
+    if signed != source.read_bytes():
+        raise ValueError(f"{target.name} does not sign the complete {source.name}")
 
 
 def stage_live_indexes(work, output, site, signer):
@@ -431,7 +451,7 @@ def main():
     write_redirects(output, files, previous["files"])
 
     dist = output / "apt/dists" / SUITE
-    run(*gpg, "--output", str(dist / "InRelease"), "--clearsign", str(dist / "Release"))
+    clearsign(gpg, key, dist / "Release", dist / "InRelease")
     run(
         *gpg,
         "--armor",
@@ -451,11 +471,14 @@ def main():
                 "release_sha256": sha256(dist / "InRelease"),
                 "publisher_sha256": publisher_digest,
             },
+            # One entry per line keeps the catalog under GnuPG's cleartext
+            # line limit as the pool grows.
+            indent=1,
             sort_keys=True,
         )
         + "\n"
     )
-    run(*gpg, "--output", str(output / "apt/catalog.asc"), "--clearsign", str(state))
+    clearsign(gpg, key, state, output / "apt/catalog.asc")
     run(
         *gpg,
         "--output",

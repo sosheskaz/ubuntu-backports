@@ -4,7 +4,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 uv run --locked python - <<'PY'
 import json
+import os
 import runpy
+import subprocess
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
@@ -105,6 +107,22 @@ with tempfile.TemporaryDirectory() as directory:
     def unreachable(*args, **kwargs):
         raise ValueError("https://example.invalid/apt/catalog.asc: HTTP 522")
 
+    # Mutable state must bypass Cloudflare's edge cache, which can keep
+    # serving a replaced catalog or InRelease after a new deployment.
+    requested = []
+
+    def missing(url, *args, **kwargs):
+        requested.append(url)
+        return False
+
+    with patch.dict(read_state.__globals__, fetch=missing):
+        assert read_state(work, "https://example.invalid/apt", "signer", True) == fresh
+    assert [url.split("?publish=")[0] for url in requested] == [
+        "https://example.invalid/apt/catalog.asc",
+        "https://example.invalid/apt/dists/sosheskaz-trixie/InRelease",
+    ], requested
+    assert all("?publish=" in url for url in requested), requested
+
     with patch.dict(read_state.__globals__, fetch=unreachable):
         assert read_state(work, "https://example.invalid/apt", "signer", True, True) == fresh
         for bootstrap, pages_empty in ((True, False), (False, True)):
@@ -203,4 +221,38 @@ with tempfile.TemporaryDirectory() as directory:
             raise AssertionError("no-op verification must reject different index bytes")
 
 print("ok   reuse, upload, and retain immutable Trixie release assets")
+
+# GnuPG silently truncates cleartext lines past 19995 characters; a signed
+# file must decode to exactly what the publisher meant to sign.
+clearsign = publisher["clearsign"]
+with tempfile.TemporaryDirectory() as directory:
+    work = Path(directory)
+    home = work / "gnupg"
+    home.mkdir(mode=0o700)
+    os.environ["GNUPGHOME"] = str(home)
+    subprocess.run(
+        ("gpg", "--batch", "--passphrase", "", "--quick-gen-key", "test", "ed25519", "sign", "never"),
+        check=True,
+        capture_output=True,
+    )
+    signer = subprocess.run(
+        ("gpg", "--batch", "--with-colons", "--list-secret-keys"),
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.split("fpr:::::::::")[1].split(":")[0]
+    gpg = ("gpg", "--batch", "--no-tty", "--local-user", signer)
+    catalog = work / "catalog.json"
+    catalog.write_text(json.dumps({"files": {"pool/a.deb": "x" * 64}}, indent=1) + "\n")
+    clearsign(gpg, signer, catalog, work / "catalog.asc")
+    catalog.write_text(json.dumps({"files": {"pool/a.deb": "x" * 20000}}) + "\n")
+    try:
+        clearsign(gpg, signer, catalog, work / "long.asc")
+    except ValueError as error:
+        assert "does not sign the complete catalog.json" in str(error), str(error)
+    else:
+        raise AssertionError("a truncated cleartext signature must be rejected")
+    subprocess.run(("gpgconf", "--kill", "all"), check=False)
+
+print("ok   reject cleartext signatures that drop part of their input")
 PY
