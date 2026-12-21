@@ -580,8 +580,11 @@ upload relies on them.
    instructions.
 3. Set `APT_BOOTSTRAP=true` in that environment for the first deployment only.
    Set the repository variable `APT_PUBLISH_ENABLED=true`, then dispatch Build
-   on `main` with the package input empty. Remove `APT_BOOTSTRAP` after the
-   first successful deployment. Every enabled main build reconciles the
+   on `main` with the package input empty. A Pages project with no
+   production deployment answers every path with an error rather than 404,
+   so during bootstrap the publisher asks the Pages API instead and starts
+   an empty archive only when it reports none. Remove `APT_BOOTSTRAP` after
+   the first successful deployment. Every enabled main build reconciles the
    complete Trixie package list, including withdrawals.
 4. Verify `apt update`, install, upgrade, and `apt source` on a fresh Debian 13
    system. Retain the tagged releases backing package URLs in the signed
