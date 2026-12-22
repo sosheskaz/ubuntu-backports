@@ -567,10 +567,12 @@ remove_ppa_source() {
 	rm -f -- "/etc/apt/sources.list.d/ppa-$LP_USER-$1.sources" "/etc/apt/keyrings/ppa-$LP_USER-$1.gpg"
 }
 
-# require_sorts_above_archive DSC VERSION [SERIES]: every binary the source package
-# builds must sort above every version apt can already see for it (the
-# series' archive and any PPA sources), or apt would never pick ours.
-require_sorts_above_archive() {
+# warn_unless_sorts_above_archive DSC VERSION [SERIES]: log a warning for each
+# binary the source package builds that doesn't sort above a version apt can
+# already see for it (the series' archive and any PPA sources). The build goes
+# on: such a package waits in the PPA until a later version overtakes the
+# series' own, as a backport of the Debian version the series ships would.
+warn_unless_sorts_above_archive() {
 	local dsc=$1 version=$2 series=${3:-} bin archive_version
 	local -a binaries
 	mapfile -t binaries < <(python3 -c '
@@ -588,9 +590,11 @@ with open(sys.argv[1]) as f:
 				$archive_version == *~bpo13+* ]]; then
 				continue
 			fi
-			dpkg --compare-versions "$version" gt "$archive_version" ||
-				die "$version does not sort above $bin $archive_version, which apt already offers"
-			log "$bin: $version > $archive_version"
+			if dpkg --compare-versions "$version" gt "$archive_version"; then
+				log "$bin: $version > $archive_version"
+			else
+				log "warning: $bin $version does not sort above $archive_version, which apt already offers; apt will keep choosing that one"
+			fi
 		done < <(apt-cache show "$bin" 2>/dev/null | sed -n 's/^Version: //p')
 	done
 }

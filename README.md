@@ -254,7 +254,11 @@ Remove any installed PPA-only packages you no longer need.
 Backports are versioned `<debian version>~bpo<series version>.1~ppa<revision>`, for
 example `3.5.3-1~bpo26.04.1~ppa1`. This sorts above the series' own version
 (`3.4.1-5build2`), and below an official Ubuntu backport of the same Debian
-version. APT uses the priorities above before comparing versions.
+version. APT uses the priorities above before comparing versions. A backport
+whose version doesn't sort above the series' own (because the series already
+has that Debian version, say) still builds and uploads, with a warning in the
+build log. APT keeps choosing the series' package until a later Debian version
+is backported.
 
 `PPA_REVISION` defaults to `1`. To release a packaging fix at the same Debian
 version, increase `PPA_REVISION` in the package manifest. Launchpad reserves

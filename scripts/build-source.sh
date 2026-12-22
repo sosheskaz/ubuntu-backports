@@ -144,7 +144,7 @@ changes="$bpwork/${src}_$(version_without_epoch "$expected")_source.changes"
 [[ -f $changes ]] ||
 	die "source build did not produce $(basename "$changes"); has its version scheme changed? Files: $(ls "$bpwork")"
 
-require_sorts_above_archive "$dsc" "$expected" "$series"
+warn_unless_sorts_above_archive "$dsc" "$expected" "$series"
 collect_source_package "$changes" "$outdir"
 gh_output version "$expected"
 gh_output changes "$(basename "$changes")"

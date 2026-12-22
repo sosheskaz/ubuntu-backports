@@ -73,7 +73,7 @@ changes="$work/${base}_source.changes"
 dsc_version=$(grep -m1 '^Version: ' "$dsc" | cut -d' ' -f2)
 [[ $dsc_version == "$version" ]] || die "$dsc has Version $dsc_version, expected $version"
 
-require_sorts_above_archive "$dsc" "$version"
+warn_unless_sorts_above_archive "$dsc" "$version"
 collect_source_package "$changes" "$outdir"
 gh_output version "$version"
 gh_output changes "$(basename "$changes")"
