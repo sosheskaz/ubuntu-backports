@@ -1,5 +1,6 @@
 # manifest         origin                         pkg name             revision  sources_required
 dust               sysutils/dust                  dust                 2         true
+duf                sysutils/duf                   duf                  0         false
 fd                 sysutils/fd                    fd-find              2         true
 fzf                textproc/fzf                   fzf                  3         false
 golang-1.27        lang/go127                     go127                1         false

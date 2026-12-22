@@ -170,6 +170,12 @@ while read -r id name version origin upstream; do
 	expected="$name $version $origin $repo"
 	[ "$installed" = "$expected" ] || fail "$name installed as '$installed', expected '$expected'"
 	case $id in
+		duf)
+			reported=$(duf --version)
+			case $reported in "duf $upstream" | "duf $upstream "*) ;; *) fail "unexpected $reported" ;; esac
+			duf --json > "$work/duf.json"
+			grep -q '"mount_point": "/"' "$work/duf.json"
+			;;
 		dust) version_line "$(dust --version)" "Dust $upstream" ;;
 		fd) version_line "$(fd --version)" "fd $upstream" ;;
 		fzf)
