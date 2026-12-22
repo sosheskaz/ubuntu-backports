@@ -3,6 +3,7 @@ dust               sysutils/dust                  dust                 2        
 duf                sysutils/duf                   duf                  0         false
 fd                 sysutils/fd                    fd-find              2         true
 fzf                textproc/fzf                   fzf                  3         false
+go-yq              textproc/go-yq                 go-yq                1         false
 golang-1.27        lang/go127                     go127                1         false
 healthchecksio-cli sysutils/healthchecksio-cli    healthchecksio-cli   0         false
 htop               sysutils/htop                  htop                 1         true

@@ -1,0 +1,19 @@
+Description: Expect goccy/go-json 0.12's error for malformed JSON
+ v4.55.1 vendors github.com/goccy/go-json v0.12.0, whose decoder reports
+ malformed JSON with encoding/json's wording; the test still expected
+ v0.10's, so it fails with the module versions the tag's go.sum pins.
+ Upstream's test script hid the failure (it had no errexit) until the fix
+ below, which also updates this expectation.
+Origin: upstream, https://github.com/mikefarah/yq/commit/26b4aeb75e41320b66af13c89d60579212153739
+Applied-Upstream: 26b4aeb75e41320b66af13c89d60579212153739
+--- a/pkg/yqlib/json_test.go
++++ b/pkg/yqlib/json_test.go
+@@ -172,7 +172,7 @@ var jsonScenarios = []formatScenario{
+ 		description:   "bad json",
+ 		skipDoc:       true,
+ 		input:         `{"a": 1 b": 2}`,
+-		expectedError: `bad file 'sample.yml': json: string of object unexpected end of JSON input`,
++		expectedError: `bad file 'sample.yml': invalid character 'b' after object key:value pair`,
+ 		scenarioType:  "decode-error",
+ 	},
+ 	{

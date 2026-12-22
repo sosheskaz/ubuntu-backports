@@ -1,0 +1,30 @@
+Source: go-yq
+Section: utils
+Priority: optional
+Maintainer: @MAINTAINER@
+# The datetime tests load named time zones (tz("Australia/Sydney")); container
+# images, unlike Launchpad's chroots, may not have tzdata.
+Build-Depends: debhelper-compat (= 13), @GO_BUILD_DEPENDS@, tzdata <!nocheck>
+Standards-Version: 4.7.4
+Homepage: https://github.com/mikefarah/yq
+Rules-Requires-Root: no
+
+Package: go-yq
+Architecture: any
+Depends: ${misc:Depends}, ${shlibs:Depends}
+# Debian's and Ubuntu's yq is a different program (kislyuk/yq, a Python
+# wrapper around jq) that also installs /usr/bin/yq. Its expression language
+# is jq's, so this package does not provide it.
+Conflicts: yq
+Replaces: yq
+Static-Built-Using: ${go:Static-Built-Using}
+Description: portable command-line YAML, JSON, XML, CSV, TOML and INI processor
+ yq (mikefarah/yq) queries and edits YAML, JSON, XML, CSV, TSV, TOML, HCL,
+ INI and properties documents with a jq-like expression language, and
+ converts between those formats. It can update files in place while keeping
+ YAML comments and formatting.
+ .
+ This is the Go yq, not the Python jq wrapper that Debian and Ubuntu package
+ as yq; both install /usr/bin/yq, so this package conflicts with that one.
+ .
+ This package ships the yq command and completion for bash, zsh and fish.

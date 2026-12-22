@@ -27,6 +27,7 @@ publishes the binaries.
 | [fd](packages/fd.env) (`fd-find`) | `forky` (testing) | `resolute` (26.04) | Newer than resolute's 10.3.0; built from vendored crates (see [Rust packages](#rust-packages)). The command is `fdfind`, as in Ubuntu's package |
 | [fzf](packages/fzf.env) | upstream ([junegunn/fzf](https://github.com/junegunn/fzf)) | `resolute` (26.04) | Newer than resolute's 0.67.0; built from upstream releases, since Debian's packaging needs tools resolute lacks (see [Go programs from upstream](#go-programs-from-upstream)) |
 | [restic](packages/restic.env) | upstream ([restic/restic](https://github.com/restic/restic)) | `resolute` (26.04) | Newer than resolute's 0.18.1; built from upstream releases with the PPA's Go 1.27, since Debian's 0.20.0 needs `dh-go` and a Go newer than resolute's (see [Go programs from upstream](#go-programs-from-upstream)) |
+| [go-yq](packages/go-yq.env) | upstream ([mikefarah/yq](https://github.com/mikefarah/yq)) | `resolute` (26.04) | mikefarah's Go yq, which neither Debian nor Ubuntu packages: their `yq` is kislyuk's Python jq wrapper. Installs `/usr/bin/yq` and conflicts with that `yq` package. Built from upstream releases (see [Go programs from upstream](#go-programs-from-upstream)) |
 | [lolcrab](packages/lolcrab.env) | upstream ([crates.io](https://crates.io/crates/lolcrab)) | `resolute` (26.04) | lolcat with gradients and noise; neither Ubuntu nor Debian packages it. Built from its crates.io release (see [Rust programs from crates.io](#rust-programs-from-cratesio)) |
 
 ### `ppa:sosheskaz/ppa`
@@ -38,8 +39,8 @@ publishes the binaries.
 
 ## Using the Debian Trixie archive
 
-The Trixie archive carries htop, fzf, swys, healthchecksio-cli, du-dust, duf,
-and Go 1.27 on amd64 and arm64. It includes matching Debian source packages. Adding it at APT's default priority lets
+The Trixie archive carries htop, fzf, go-yq, swys, healthchecksio-cli, du-dust,
+duf, and Go 1.27 on amd64 and arm64. It includes matching Debian source packages. Adding it at APT's default priority lets
 newer versions of these packages be installed or upgraded automatically.
 
 The archive's signing key fingerprint is:
@@ -66,7 +67,7 @@ EOF
 ```
 
 Then run `sudo apt update` and `sudo apt install htop` (or
-`fzf`, `swys`, `healthchecksio-cli`, `du-dust`, `duf`, or `golang-1.27`).
+`fzf`, `go-yq`, `swys`, `healthchecksio-cli`, `du-dust`, `duf`, or `golang-1.27`).
 `apt source htop` downloads its source without installing it.
 
 The signed APT indexes and pool redirects are deployed together on Cloudflare
@@ -86,7 +87,8 @@ The package build targets are FreeBSD 15.1 and 15.2 on amd64, and OPNsense
 native package names and dependencies. See the
 [BSD package roster](packaging/pkg/packages.tsv) for names such as `go127`,
 `dust` and `fd-find`. The `fd-find` package installs `fd` and conflicts with
-the separate `shells/fd` port.
+the separate `shells/fd` port. The `go-yq` package installs `yq` and conflicts
+with the Python `textproc/yq` port.
 
 The production feed is hosted on
 [GitHub Pages](https://sosheskaz.github.io/ubuntu-backports/). Download

@@ -183,6 +183,10 @@ while read -r id name version origin upstream; do
 			version_line "${reported%% *}" "$upstream"
 			[ "$(printf 'apple\nbanana\n' | fzf --filter ban)" = banana ]
 			;;
+		go-yq)
+			version_line "$(yq --version)" "yq (https://github.com/mikefarah/yq/) version v$upstream"
+			[ "$(printf 'a: {b: 1}\n' | yq '.a.b')" = 1 ]
+			;;
 		golang-1.27) version_line "$(go127 version)" "go version go$upstream freebsd/amd64" ;;
 		healthchecksio-cli)
 			version_line "$(healthchecksio-cli --version)" "healthchecksio-cli version $upstream"
